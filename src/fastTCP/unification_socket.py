@@ -14,14 +14,14 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-async def _main_loop(bp: Blueprint, ctx: _Context, socket: _Socket, supplier: Supplier):
+async def _main_loop(bp: Blueprint, ctx: _Context, socket: _Socket):
     try:
         while not socket.writer.is_closing():
-            await process_msg(bp, ctx, socket, logger, supplier)
+            await process_msg(bp, ctx, socket, logger)
     except (ExitSignal, ConnectionResetError, BrokenPipeError) as e:
         logger.info("服务器退出")
 
-class Maintenance(Blueprint):
+class FastTCP(Blueprint):
     # 在这里需要理解socket的本质
     # 这里论述一下, 因为以下要统一, 并且server client也是有一个共同的基
     # server占一个socket用来接受连接, 再把该连接剥离为一个socket即(>2). 不过内核中我们维护connection(管道的语义)
@@ -31,10 +31,6 @@ class Maintenance(Blueprint):
         super().__init__()
 
         self.conns: dict[tuple, _Context] = {}
-        self.supplier = Supplier.default()
-
-    def provide(self, *args, **kwargs):
-        return self.supplier.provide(*args, **kwargs)
 
     @property
     def _unique_client(self) -> _Context:
@@ -47,7 +43,7 @@ class Maintenance(Blueprint):
         return await self._unique_client["__socket__"].request(*args, **kwargs)
 
     async def _main_handler(self, ctx: _Context, socket: _Socket):
-        await _main_loop(self, ctx, socket, self.supplier)
+        await _main_loop(self, ctx, socket)
         await self._uninstall_conn(socket)
 
     async def _handle_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter):

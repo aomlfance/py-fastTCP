@@ -42,14 +42,14 @@ class Route:
 
         self.type = type_
 
-    async def __call__(self, ctx: _Context, supplier: Supplier) -> ResponseMessage | None:
+    async def __call__(self, ctx: _Context) -> ResponseMessage | None:
         """
         :return: 倘若route.type为RouteTypes.ROUTE必定返回ResponsePayload
         """
         result = None
 
         try:
-            result = await call_like_route(self.handler, ctx, supplier)
+            result = await call_like_route(self.handler, ctx)
         except ExitSignal:
             raise
         except Exception as e:

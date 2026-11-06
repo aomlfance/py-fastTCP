@@ -1,16 +1,18 @@
-from fastTCP.unification_socket import Maintenance
+from typing import Annotated
+
+from fastTCP.unification_socket import FastTCP
 from fastTCP.context import Context
-from fastTCP.socket_ import Socket
 from asyncio import run
 
-app = Maintenance()
+from fastTCP.injection import Depend
+
+app = FastTCP()
+
+async def print_ctx(ctx: Context):
+    print(ctx.short)
 
 @app.route("global")
-async def hello(socket: Socket, msg: str):
-    for c in app.conns.values():
-        if c["__socket__"] == socket:
-            continue
-        await c["__socket__"].request("msg", {"sender": socket.address, "msg": msg})
+async def hello(socket: Annotated[str, Depend(print_ctx)]):
     return "ok"
 
 run(app.serve_forever("127.0.0.1", 8080))

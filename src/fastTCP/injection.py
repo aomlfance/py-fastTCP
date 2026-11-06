@@ -1,76 +1,60 @@
-from typing import TYPE_CHECKING, Protocol, Any, Callable
+from typing import Any, Callable, get_origin, Annotated, get_args
 
-from types import TracebackType
-
-if TYPE_CHECKING:
-    from provider import Supplier
-    from msg import RequestMessage
+from utils import TempSignature
 
 import inspect
-from .context import _Context
+from .context import _Context, Context
 import logging
 from .utils import Async
-from .exceptions import ExitSignal, Abort
+from .exceptions import Abort
 
 logger = logging.getLogger(__name__)
 
-class NeedInJectObject(Protocol):
-    @property
-    def __signature__(self) -> inspect.Signature: ...
-
-    async def __call__(self, ctx: _Context, supplier: Supplier, message: RequestMessage) -> Any: ...
-
-async def call_like_route(handler: Callable, ctx: _Context, supplier: Supplier):
+async def call_like_route(handler: Callable, ctx: _Context):
     # 我也不知道要叫什么名字
     try:
-        injection_kwargs = await inject(ctx, inspect.signature(handler), supplier)
+        injection_kwargs = await inject(ctx, inspect.signature(handler))
 
         return await Async(handler)(**injection_kwargs)
     except Abort as e:
         return e.response
 
-class NotCoveredLevel:
-    """作用域内为 ctx 补齐缺失的键; 已存在的键一律不覆盖, 退出时只回收自己写入的键."""
+class Depend(TempSignature):
+    ...
 
-    def __init__(self, father: _Context, *args: tuple[str, Any]):
-        self.context = father
-        self.defaults = dict(args)
-        self.mine: set[str] = set()
+def get_depend_caller(annotation: Any) -> None | Callable:
+    if get_origin(annotation) != Annotated:
+        return None
 
-    def __enter__(self):
-        for name, value in self.defaults.items():
-            if name not in self.context:
-                self.context.short[name] = value
-                self.mine.add(name)
-        return self
+    args = get_args(annotation)
 
-    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
-        for name in self.mine:
-            self.context.short.pop(name, None)
+    if len(args) != 2:
+        return None
 
-async def inject_one(param: inspect.Parameter, ctx: _Context, supplier: Supplier):
+    depend = args[1]
+
+    if not isinstance(depend, Depend):
+        return None
+
+    return depend
+
+async def inject_one(param: inspect.Parameter, ctx: _Context):
     # 注入需要什么吗
     # 1.是先查上下文
     # 2.是在是否要提供同名提供者
     # 3.类型判断
     # --先查参数名--
-    if param.name in ctx:
-        return ctx[param.name]
 
-    with NotCoveredLevel(ctx, ("__annotation__", param.annotation), ("__match_chain__", [])):
-        if provider := await supplier.query(param.name, ctx):
-            return await call_like_route(provider, ctx, supplier)
+    if param.annotation == Context:
+        return ctx
 
-        if provider := await supplier.query(param.annotation, ctx):
-            return await call_like_route(provider, ctx, supplier)
+    caller = get_depend_caller(param.annotation)
+    if not caller:
+        raise TypeError("Type comments that cannot be parsed.")
 
-    raise TypeError(
-        f"缺少参数{param.name}"
-        "包括fastTCP不推荐带默认值的写法"
-        "如果要鉴权, 应该在注入函数中短路.",
-    )
+    return await call_like_route(caller, ctx)
 
-async def inject(ctx: _Context, sig: inspect.Signature, supplier: Supplier):
+async def inject(ctx: _Context, sig: inspect.Signature):
     # 有意思的是inject注入的必要因素, 不是一定是路由
     # 只要route可以被查签名即可, 是不关心运行的
     # 但注入肯定是要运行的, 不过message是否要以参数传入存疑
@@ -81,6 +65,6 @@ async def inject(ctx: _Context, sig: inspect.Signature, supplier: Supplier):
     kwargs = {}
 
     for param in sig.parameters.values():
-        kwargs[param.name] = await inject_one(param, ctx, supplier)
+        kwargs[param.name] = await inject_one(param, ctx)
 
     return kwargs
