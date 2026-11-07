@@ -42,43 +42,19 @@ class FastTCP(Blueprint):
         return await self._unique_client["__socket__"].request(*args, **kwargs)
 
     async def _main_handler(self, ctx: _Context, socket: _Socket):
-        await _main_loop(self, ctx, socket)
-        await self._uninstall_conn(socket)
+        try:
+            await _main_loop(self, ctx, socket)
+        except asyncio.CancelledError:
+            await self._uninstall_conn(socket)
 
     async def _handle_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter):
         await self._main_handler(*self._add_conn(r, w))
 
     async def serve_forever(self, *args, **kwargs):
-        """
-        监听主循环.
-
-        Args:
-            *args:
-            **kwargs:
-
-        Returns:
-
-        """
-        async with (server := await asyncio.start_server(self._handle_client, *args, **kwargs)):
+        async with await asyncio.start_server(self._handle_client, *args, **kwargs) as server:
             await server.serve_forever()
 
     def _add_conn(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, *args, **kwargs) -> tuple[_Context, _Socket]:
-        """
-        添加一个连接.
-
-        把asyncio库返回的裸writer与reader, 封装为_Socket, 提供类socket的API, 并封装receive...等方法
-
-        并存入连接表, 创建连接上下文.
-
-        Args:
-            r: 原reader
-            w: 原writer
-            *args: 要传给_Socket.__init__的参数
-            **kwargs: 同*args
-
-        Returns:
-            返回一个tuple, [0] 为上下文(附自己与socket), [1] 为以及封装好的socket
-        """
         socket = _Socket(r, w, *args, **kwargs)
 
         ctx = _Context.take_self(__socket__=socket)
@@ -115,9 +91,3 @@ class FastTCP(Blueprint):
         task = asyncio.create_task(self._main_handler(ctx, socket))
 
         return task
-
-    async def aclose(self):
-        """
-        清理所有连接上下文并如果存储的值有 close | aclose 方法会自动调用
-        """
-        await _clear(self.conns)
