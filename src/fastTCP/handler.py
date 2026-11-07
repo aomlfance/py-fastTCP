@@ -1,4 +1,3 @@
-from .provider import Supplier
 from .socket_ import _Socket
 from .context import _Context
 from .route import Blueprint

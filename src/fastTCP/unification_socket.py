@@ -6,7 +6,6 @@ from .socket_ import _Socket
 from .exceptions import ExitSignal
 from .handler import process_msg
 from .route import Blueprint
-from .provider import Supplier
 from .utils import _clear
 
 import asyncio

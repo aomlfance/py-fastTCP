@@ -5,7 +5,6 @@ if TYPE_CHECKING:
     from .route import Route
     from .context import _Context
     from .msg import ResponseMessage
-    from .provider import Supplier
     from .msg import RequestMessage
 
 from .response import make_response, default_response
