@@ -7,6 +7,6 @@ app2 = FastTCP()
 async def main():
     await app.connect('127.0.0.1', 8080)
 
-    res = await app.request("global", "FastTCP")
+    res = await next(iter(app.conn_table.table)).socket.request("global", "FastTCP")
 
 run(main())

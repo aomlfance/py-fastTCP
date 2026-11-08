@@ -1,24 +1,84 @@
-from typing import Any
+from typing import Callable, Any, Protocol, Self, Coroutine
 
 from .context import _Context
-from .msg import ResponseMessage
 from .socket_ import _Socket
 from .exceptions import ExitSignal
 from .handler import process_msg
 from .route import Blueprint
-from .utils import _clear
-
 import asyncio
 import logging
 
+from types import TracebackType
+
 logger = logging.getLogger(__name__)
 
-async def _main_loop(bp: Blueprint, ctx: _Context, socket: _Socket):
-    try:
-        while not socket.writer.is_closing():
-            await process_msg(bp, ctx, socket, logger)
-    except (ExitSignal, ConnectionResetError, BrokenPipeError) as e:
-        logger.info("服务器退出")
+NORMAL_EXIT_ACTION = ExitSignal, ConnectionAbortedError, ConnectionResetError, BrokenPipeError
+
+def _log_exit_log(conn: "Conn", exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
+    if not(exc_type and exc_val and exc_tb):
+        return
+
+    if exc_type in NORMAL_EXIT_ACTION:
+        logger.info(f"连接常退出: " + exc_type.__name__)
+
+class Conn:
+    def __init__(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, home: ConnTable | None = None):
+        self.reader = r
+        self.writer = w
+
+        self.socket = _Socket(r, w)
+        self.ctx = _Context()
+
+        self.home = home
+        self.exit_hooks: list[Callable[[Conn, type[BaseException] | None, BaseException | None, TracebackType | None], Any]] = []
+
+    async def aclose(self):
+        self.writer.close()
+        await self.writer.wait_closed()
+
+        if self.home is None:
+            return
+
+        try:
+            self.home.table.remove(self)
+        except KeyError:
+            pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
+        await self.aclose()
+
+        for c in self.exit_hooks:
+            c(self, exc_type, exc_val, exc_tb)
+
+        if exc_type in NORMAL_EXIT_ACTION:
+            return True # 静默
+
+        return None
+
+class ConnTable:
+    def __init__(self):
+        self.table: set[Conn] = set()
+
+    def add_conn(self, r: asyncio.StreamReader, w: asyncio.StreamWriter):
+        conn = Conn(r, w, self)
+        self.table.add(conn)
+        return conn
+
+    def __iter__(self):
+        return iter(self.table)
+
+    def __len__(self):
+        return len(self.table)
+
+    def __repr__(self) -> str:
+        return repr(self.table)
+
+def _take_exit_log_hook(conn: Conn) -> Conn:
+    conn.exit_hooks.append(_log_exit_log)
+    return conn
 
 class FastTCP(Blueprint):
     # 在这里需要理解socket的本质
@@ -29,65 +89,30 @@ class FastTCP(Blueprint):
     def __init__(self):
         super().__init__()
 
-        self.conns: dict[tuple, _Context] = {}
+        self.conn_table = ConnTable()
 
-    @property
-    def _unique_client(self) -> _Context:
-        if len(self.conns) != 1:
-            raise RuntimeError("连接不唯一")
-        else:
-            return next(iter(self.conns.values()))
-
-    async def request(self, *args, **kwargs) -> ResponseMessage:
-        return await self._unique_client["__socket__"].request(*args, **kwargs)
-
-    async def _main_handler(self, ctx: _Context, socket: _Socket):
-        try:
-            await _main_loop(self, ctx, socket)
-        except asyncio.CancelledError:
-            await self._uninstall_conn(socket)
-
-    async def _handle_client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter):
-        await self._main_handler(*self._add_conn(r, w))
+    async def _main_handler(self, conn: Conn):
+        async with conn:
+            while not conn.socket.writer.is_closing():
+                await process_msg(self, conn.ctx, conn.socket, logger)
 
     async def serve_forever(self, *args, **kwargs):
-        async with await asyncio.start_server(self._handle_client, *args, **kwargs) as server:
+        async with await asyncio.start_server(
+                (
+                        lambda r, w:
+                        self._main_handler(
+                            _take_exit_log_hook(self.conn_table.add_conn(r, w))
+                        )
+                ),  # -> Core
+                *args, **kwargs
+        ) as server:
             await server.serve_forever()
 
-    def _add_conn(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, *args, **kwargs) -> tuple[_Context, _Socket]:
-        socket = _Socket(r, w, *args, **kwargs)
-
-        ctx = _Context.take_self(__socket__=socket)
-
-        self.conns[socket.address] = ctx
-
-        return ctx, socket
-
-    async def _uninstall_conn(self, o : _Socket):
-        await o.aclose()
-
-        self.conns.pop(o.address, None)
-
-        ...
-
-    async def connect(self, *args, timeout: int | float | None = None, **kwargs):
-        """
-        连接到服务器
-
-        Args:
-            timeout: 接收超时的时间
-            *args: 继承至asyncio.open_connection的签名
-            **kwargs: 继承至asyncio.open_connection的签名
-
-        Returns:
-            返回一个在后台反复监听以路由与唤醒request的协程
-        """
+    async def connect(self, *args, **kwargs):
         r, w = await asyncio.open_connection(*args, **kwargs)
 
-        ctx, socket = self._add_conn(
-            r, w, timeout=timeout
-        )
+        conn = _take_exit_log_hook(self.conn_table.add_conn(r, w))
 
-        task = asyncio.create_task(self._main_handler(ctx, socket))
+        asyncio.create_task(self._main_handler(conn))
 
-        return task
+        return conn
