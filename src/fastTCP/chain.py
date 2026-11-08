@@ -22,23 +22,23 @@ class Chain:
         self.after = after
         self.param = param or {}
 
-    async def __call__(self, context: _Context, message: RequestMessage) -> ResponseMessage:
-        context.short.update(self.param)
+    async def __call__(self, long_ctx: dict, short_ctx: dict, message: RequestMessage) -> ResponseMessage:
+        short_ctx.update(self.param)
 
-        context.short["__message__"] = message
+        short_ctx["__message__"] = message
 
         for before_route in self.before:
-            res = await before_route(context)
+            res = await before_route(long_ctx, short_ctx)
 
             if res is not None: break
         else:
-            res = await self.main_route(context)
+            res = await self.main_route(long_ctx, short_ctx)
 
         res = make_response(res)
         last_res = res
 
         for after_route in self.after:
-            res = await after_route(context)
+            res = await after_route(long_ctx, short_ctx)
 
             if res is None:
                 res = last_res

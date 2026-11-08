@@ -41,14 +41,14 @@ class Route:
 
         self.type = type_
 
-    async def __call__(self, ctx: _Context) -> ResponseMessage | None:
+    async def __call__(self, long_ctx: dict, short_ctx: dict) -> ResponseMessage | None:
         """
         :return: 倘若route.type为RouteTypes.ROUTE必定返回ResponsePayload
         """
         result = None
 
         try:
-            result = await call_like_route(self.handler, ctx)
+            result = await call_like_route(self.handler, long_ctx, short_ctx)
         except ExitSignal:
             raise
         except Exception as e:
@@ -61,7 +61,7 @@ class Route:
         else:
             result = make_response(result)
 
-        ctx.short["__response__"] = result
+        short_ctx["__response__"] = result
         return result
 
 def UNKNOWN_CMD():

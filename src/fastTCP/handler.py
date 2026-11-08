@@ -7,14 +7,14 @@ from logging import Logger
 def log(logger: Logger, message: RequestMessage, res:ResponseMessage):
     logger.info(f"{message.cmd} - {res.status_code}")
 
-async def process_msg(blueprint: Blueprint, context: _Context, socket: _Socket, logger: Logger):
-    await context.refresh()
+async def process_msg(blueprint: Blueprint, long_ctx: dict, socket: _Socket, logger: Logger):
+    short_ctx = {}
 
     message = await socket.receive()
 
-    context.short["__message__"] = message
+    short_ctx["__message__"] = message
 
-    res = await blueprint.get_chain(message.cmd)(context, message)
+    res = await blueprint.get_chain(message.cmd)(long_ctx, short_ctx, message)
 
     await socket.response(res)
 

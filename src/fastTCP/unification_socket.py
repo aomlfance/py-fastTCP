@@ -27,7 +27,7 @@ class Conn:
         self.writer = w
 
         self.socket = _Socket(r, w)
-        self.ctx = _Context()
+        self.long_ctx = {}
 
         self.home = home
         self.exit_hooks: list[Callable[[Conn, type[BaseException] | None, BaseException | None, TracebackType | None], Any]] = []
@@ -94,7 +94,7 @@ class FastTCP(Blueprint):
     async def _main_handler(self, conn: Conn):
         async with conn:
             while not conn.socket.writer.is_closing():
-                await process_msg(self, conn.ctx, conn.socket, logger)
+                await process_msg(self, conn.long_ctx, conn.socket, logger)
 
     async def serve_forever(self, *args, **kwargs):
         async with await asyncio.start_server(
