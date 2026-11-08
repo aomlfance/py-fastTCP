@@ -3,7 +3,7 @@ from warnings import warn
 
 if TYPE_CHECKING:
     from .route import Route
-    from .context import _Context
+    from .context import ConnContext, MsgContext
     from .msg import ResponseMessage
     from .msg import RequestMessage
 
@@ -22,10 +22,8 @@ class Chain:
         self.after = after
         self.param = param or {}
 
-    async def __call__(self, long_ctx: dict, short_ctx: dict, message: RequestMessage) -> ResponseMessage:
+    async def __call__(self, long_ctx: ConnContext, short_ctx: MsgContext) -> ResponseMessage:
         short_ctx.update(self.param)
-
-        short_ctx["__message__"] = message
 
         for before_route in self.before:
             res = await before_route(long_ctx, short_ctx)

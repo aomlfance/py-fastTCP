@@ -1,6 +1,6 @@
 from typing import Callable, TYPE_CHECKING
 if TYPE_CHECKING:
-    from ..context import _Context
+    from ..context import ConnContext, MsgContext
     from ..response import ResponseMessage
 
 from enum import Enum
@@ -41,7 +41,7 @@ class Route:
 
         self.type = type_
 
-    async def __call__(self, long_ctx: dict, short_ctx: dict) -> ResponseMessage | None:
+    async def __call__(self, long_ctx: ConnContext, short_ctx: MsgContext) -> ResponseMessage | None:
         """
         :return: 倘若route.type为RouteTypes.ROUTE必定返回ResponsePayload
         """
@@ -61,7 +61,8 @@ class Route:
         else:
             result = make_response(result)
 
-        short_ctx["__response__"] = result
+        short_ctx.result = result
+
         return result
 
 def UNKNOWN_CMD():

@@ -3,14 +3,14 @@ from typing import Any, Callable, get_origin, Annotated, get_args
 from utils import TempSignature
 
 import inspect
-from .context import _Context, Context
+from .context import MsgContext, ConnContext
 import logging
 from .utils import Async
 from .exceptions import Abort
 
 logger = logging.getLogger(__name__)
 
-async def call_like_route(handler: Callable, long_ctx: dict, short_ctx: dict):
+async def call_like_route(handler: Callable, long_ctx: ConnContext, short_ctx: MsgContext):
     # 我也不知道要叫什么名字
     try:
         injection_kwargs = await inject(long_ctx, short_ctx, inspect.signature(handler))
@@ -38,22 +38,16 @@ def get_depend_caller(annotation: Any) -> None | Callable:
 
     return depend
 
-class LongContext(dict):
-    ...
-
-class ShortContext(dict):
-    ...
-
-async def inject_one(param: inspect.Parameter, long_ctx: dict, short_ctx: dict):
+async def inject_one(param: inspect.Parameter, long_ctx: ConnContext, short_ctx: MsgContext):
     # 注入需要什么吗
     # 1.是先查上下文
     # 2.是在是否要提供同名提供者
     # 3.类型判断
     # --先查参数名--
 
-    if param.annotation == LongContext:
+    if param.annotation == ConnContext:
         return long_ctx
-    elif param.annotation == ShortContext:
+    elif param.annotation == MsgContext:
         return short_ctx
 
     caller = get_depend_caller(param.annotation)
@@ -62,7 +56,7 @@ async def inject_one(param: inspect.Parameter, long_ctx: dict, short_ctx: dict):
 
     return await call_like_route(caller, long_ctx, short_ctx)
 
-async def inject(long_ctx: dict, short_ctx: dict, sig: inspect.Signature):
+async def inject(long_ctx: ConnContext, short_ctx: MsgContext, sig: inspect.Signature):
     # 有意思的是inject注入的必要因素, 不是一定是路由
     # 只要route可以被查签名即可, 是不关心运行的
     # 但注入肯定是要运行的, 不过message是否要以参数传入存疑

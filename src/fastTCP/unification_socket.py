@@ -1,6 +1,6 @@
-from typing import Callable, Any, Protocol, Self, Coroutine
-
-from .context import _Context
+from typing import Callable, Any, TypeAlias
+from ipaddress import ip_address
+from .context import ConnContext
 from .socket_ import _Socket
 from .exceptions import ExitSignal
 from .handler import process_msg
@@ -21,13 +21,27 @@ def _log_exit_log(conn: "Conn", exc_type: type[BaseException] | None, exc_val: B
     if exc_type in NORMAL_EXIT_ACTION:
         logger.info(f"连接常退出: " + exc_type.__name__)
 
+Host: TypeAlias = str
+Address: TypeAlias = tuple[Host, ...] | None
+
 class Conn:
     def __init__(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, home: ConnTable | None = None):
         self.reader = r
         self.writer = w
 
         self.socket = _Socket(r, w)
-        self.long_ctx = {}
+
+        # 对于UNIX DOMAIN目前不考虑
+        sock_name: Address = self.writer.get_extra_info("sockname")
+        peer_name: Address = self.writer.get_extra_info("peername")
+
+        if not sock_name or not peer_name:
+            raise ConnectionResetError("无法获得双方的地址,连接不可用.")
+
+        self.long_ctx = ConnContext(
+            sock_name = ip_address(sock_name[0]),
+            peer_name = ip_address(peer_name[0])
+        )
 
         self.home = home
         self.exit_hooks: list[Callable[[Conn, type[BaseException] | None, BaseException | None, TracebackType | None], Any]] = []
