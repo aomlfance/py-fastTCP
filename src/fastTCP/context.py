@@ -1,6 +1,6 @@
 from annotationlib import get_annotations
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any
+from typing import Any, dataclass_transform
 
 def _get_default_value(cls: type, name: str, declaration: dict):
     if name in declaration:
@@ -10,6 +10,7 @@ def _get_default_value(cls: type, name: str, declaration: dict):
     else:
         raise TypeError("不知道怎么选择值", cls, name, declaration)
 
+@dataclass_transform()
 class SpecialDict(dict):
     def __init__(self, **kwargs):
 
@@ -23,5 +24,5 @@ class ConnContext(SpecialDict):
     sock_name: IPv4Address | IPv6Address
 
 class MsgContext[Msg](SpecialDict):
-    request: Msg
-    result: Any = None
+    request: Msg | BaseException
+    _result: Any = None

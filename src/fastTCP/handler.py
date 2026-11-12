@@ -10,7 +10,7 @@ def log(logger: Logger, message: RequestMessage, res:ResponseMessage):
 async def process_msg(blueprint: Blueprint, long_ctx: ConnContext, socket: _Socket, logger: Logger):
     request = await socket.receive()
 
-    short_ctx: MsgContext[RequestMessage] = MsgContext(request= request)
+    short_ctx: MsgContext[RequestMessage] = MsgContext(request=request)
 
     res = await blueprint.get_chain(request.cmd)(long_ctx, short_ctx)
 

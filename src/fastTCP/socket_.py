@@ -21,15 +21,13 @@ class BaseSocket:
             reader: asyncio.StreamReader,
             writer: asyncio.StreamWriter,
             timeout: int | float = float('inf'),
-            buffer_size: int = 1024 * 1024 * 128
+            buffer_size: int = 1024 * 64
     ):
         self.reader = reader
         self.writer = writer
 
         self.timeout = timeout
         self.buffer_size = buffer_size
-
-        self.address = self.writer.get_extra_info('peername')
 
     async def read(self, size: int, timeout: int | float | None = None):
         if timeout is None:
@@ -48,7 +46,7 @@ class BaseSocket:
         else:
             return chunk
 
-    async def read_until(self, size: int, timeout: int | float | None = None, buffer_size: int | None = None):
+    async def readexactly(self, size: int, timeout: int | float | None = None, buffer_size: int | None = None):
         if buffer_size is None:
             buffer_size = self.buffer_size
 
@@ -71,10 +69,6 @@ class BaseSocket:
     async def drain(self):
         await self.writer.drain()
 
-    async def write_and_drain(self, bytes_: bytes):
-        self.write(bytes_)
-        await self.drain()
-
     async def aclose(self):
         self.writer.close()
         await self.writer.wait_closed()
@@ -94,7 +88,7 @@ class _Socket(BaseSocket):
 
     async def receive(self) -> RequestMessage:
         while True:
-            before_header_bytes = await self.read_until(2)
+            before_header_bytes = await self.readexactly(2)
 
             number = struct.unpack("!h", before_header_bytes)[0]
 
@@ -108,7 +102,7 @@ class _Socket(BaseSocket):
 
                 header_size = abs(number)
 
-                header = await self.read_until(header_size)
+                header = await self.readexactly(header_size)
 
                 try:
                     header_string = header.decode()
@@ -125,9 +119,9 @@ class _Socket(BaseSocket):
             else:
                 raise ExitSignal("现在不支持呢")
 
-            body_size = struct.unpack("!I", await self.read_until(4))[0]
+            body_size = struct.unpack("!I", await self.readexactly(4))[0]
 
-            body = await self.read_until(body_size)
+            body = await self.readexactly(body_size)
 
             if msg_type == "response":
                 if self.req_dq_mg.can_dequeue():
@@ -140,12 +134,14 @@ class _Socket(BaseSocket):
         k = 1 if isinstance(message, RequestMessage) else -1
         message = _UnificationMessage(message)
 
-        await self.write_and_drain(
+        self.write(
             struct.pack("!h", k * len(message.header)) +
             message.header +
             struct.pack("!I", len(message.body)) +
             message.body
         )
+
+        await self.drain()
 
     async def response(self, response_message: ResponseMessage):
         await self._send_message(response_message)

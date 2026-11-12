@@ -39,12 +39,6 @@ def get_depend_caller(annotation: Any) -> None | Callable:
     return depend
 
 async def inject_one(param: inspect.Parameter, long_ctx: ConnContext, short_ctx: MsgContext):
-    # 注入需要什么吗
-    # 1.是先查上下文
-    # 2.是在是否要提供同名提供者
-    # 3.类型判断
-    # --先查参数名--
-
     if param.annotation == ConnContext:
         return long_ctx
     elif param.annotation == MsgContext:

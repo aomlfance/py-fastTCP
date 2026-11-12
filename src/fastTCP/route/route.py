@@ -61,7 +61,7 @@ class Route:
         else:
             result = make_response(result)
 
-        short_ctx.result = result
+        short_ctx._result = result
 
         return result
 
