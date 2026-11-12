@@ -26,3 +26,7 @@ class ConnContext(SpecialDict):
 class MsgContext[Msg](SpecialDict):
     request: Msg | BaseException
     _result: Any = None
+
+    @property
+    def result(self):
+        return self._result

@@ -1,8 +1,8 @@
 from typing import Callable, TYPE_CHECKING, Any
 from dataclasses import dataclass
 from enum import IntEnum
+from warnings import warn
 from injection import call_like_route
-import asyncio
 
 if TYPE_CHECKING:
     from .context import ConnContext, MsgContext
@@ -35,7 +35,7 @@ async def go_through_chain(
 
     for r in chain:
         level = work_out_level(msg_ctx.result)
-        # None -> 0, No_None -> 1, Wrong -> 2
+
         if not (level <= r.level):
             continue
 
@@ -48,7 +48,9 @@ async def go_through_chain(
             # 必须保证所有Wrong level ring被调用
             # 由于这里上链会增加语义错误, 所以不处理
             # 直接覆盖
+            if isinstance(msg_ctx.result, BaseException):
+                warn(f"原来的错误被覆盖 {e} -> {msg_ctx.result}")
             msg_ctx._result = e
 
-    if isinstance(msg_ctx._result, BaseException):
-        raise msg_ctx._result
+    if isinstance(msg_ctx.result, BaseException):
+        raise msg_ctx.result
