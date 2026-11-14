@@ -9,6 +9,7 @@ from .route import Blueprint
 from .utils import Async
 import asyncio
 import logging
+from .request import make_requests
 
 from types import TracebackType
 
@@ -19,7 +20,7 @@ NORMAL_EXIT_ACTION = ExitSignal, ConnectionAbortedError, ConnectionResetError, B
 Host: TypeAlias = str
 Address: TypeAlias = tuple[Host, ...] | None
 
-class Conn:
+class Conn[Res]:
     def __init__(
             self,
             r: asyncio.StreamReader,
@@ -46,11 +47,19 @@ class Conn:
         self.hooks.append(lambda _: self._leave_home())
 
         self.home = home
-        self.net_dp = asyncio.Queue()
+        self.net_dp: asyncio.Queue[asyncio.Future[Res]] = asyncio.Queue()
         self.local_dp = asyncio.Queue()
 
         # 转交所有权
         self.transport = Transport(socket)
+
+    async def request(self, cmd: str, data) -> Res:
+        fut = asyncio.Future()
+        await self.net_dp.put(fut)
+
+        await self.transport.send_req_msg(make_requests(cmd, data))
+
+        return await fut
 
     def _leave_home(self):
         if self.home is None:

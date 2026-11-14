@@ -48,7 +48,7 @@ class Transport:
         await self._send_message(req_msg)
     
     async def send_res_msg(self, res_msg: ResponseMessage):
-        await self.send_res_msg(res_msg)
+        await self._send_message(res_msg)
         
     async def _send_message(self, message: ResponseMessage | RequestMessage):
         message = _UnificationMessage(message)
