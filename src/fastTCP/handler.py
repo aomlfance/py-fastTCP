@@ -1,5 +1,5 @@
-from .tr import Transport
-from .context import MsgContext, ConnContext
+from .unification_socket import Conn
+from .context import MsgContext,
 from .route import Blueprint
 from .msg import ResponseMessage, RequestMessage
 from logging import Logger
@@ -7,13 +7,4 @@ from logging import Logger
 def log(logger: Logger, message: RequestMessage, res:ResponseMessage):
     logger.info(f"{message.cmd} - {res.status_code}")
 
-async def process_msg(blueprint: Blueprint, long_ctx: ConnContext, socket: Transport, logger: Logger):
-    request = await socket.receive()
-
-    short_ctx: MsgContext[RequestMessage] = MsgContext(request=request)
-
-    res = await blueprint.get_chain(request.cmd)(long_ctx, short_ctx)
-
-    await socket.response(res)
-
-    log(logger, request, res)
+async def process_msg(blueprint: Blueprint, conn: Conn logger: Logger):

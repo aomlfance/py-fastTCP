@@ -1,101 +1,32 @@
-from typing import Callable, Any, TypeAlias, Coroutine
-from ipaddress import ip_address
-from .context import ConnContext
-from .socket_ import TakeHookSocket
-from .tr import Transport
+from .conn import Conn, ConnTable
 from .exceptions import ExitSignal
-from .handler import process_msg
+from .context import MsgContext
 from .route import Blueprint
-from .utils import Async
+from .msg import ResponseMessage
 import asyncio
 import logging
-from .request import make_requests
-
-from types import TracebackType
 
 logger = logging.getLogger(__name__)
 
 NORMAL_EXIT_ACTION = ExitSignal, ConnectionAbortedError, ConnectionResetError, BrokenPipeError
 
-Host: TypeAlias = str
-Address: TypeAlias = tuple[Host, ...] | None
+async def _one_thing(bp: Blueprint, conn: Conn):
+    msg = await conn.transport.receive()
 
-class Conn[Res]:
-    def __init__(
-            self,
-            r: asyncio.StreamReader,
-            w: asyncio.StreamWriter,
-            home: ConnTable | None = None,
-            timeout: int | float = float("inf"),
-            buffer_size: int = 1024 * 1024
-    ):
-        socket = TakeHookSocket(r, w, timeout, buffer_size)
-        self.hooks = socket.hooks # 保留引用
-
-        # 对于UNIX DOMAIN目前不考虑
-        sock_name: Address = socket.writer.get_extra_info("sockname")
-        peer_name: Address = socket.writer.get_extra_info("peername")
-
-        if not sock_name or not peer_name:
-            raise ConnectionResetError("无法获得双方的地址,连接不可用.")
-
-        self.long_ctx = ConnContext(
-            sock_name = ip_address(sock_name[0]),
-            peer_name = ip_address(peer_name[0])
-        )
-
-        self.hooks.append(lambda _: self._leave_home())
-
-        self.home = home
-        self.net_dp: asyncio.Queue[asyncio.Future[Res]] = asyncio.Queue()
-        self.local_dp = asyncio.Queue()
-
-        # 转交所有权
-        self.transport = Transport(socket)
-
-    async def request(self, cmd: str, data) -> Res:
-        fut = asyncio.Future()
-        await self.net_dp.put(fut)
-
-        await self.transport.send_req_msg(make_requests(cmd, data))
-
-        return await fut
-
-    def _leave_home(self):
-        if self.home is None:
+    if isinstance(msg, ResponseMessage):
+        if conn.net_dp.empty():
             return
 
-        try:
-            self.home.table.remove(self)
-        except KeyError:
-            return
+        conn.net_dp.get_nowait().set_result(msg)
+        return
 
-    async def aclose(self):
-        await self.transport.aclose()
+    short_ctx = MsgContext(request= msg)
 
-    async def __aenter__(self):
-        return self
+    res = await bp.get_chain(msg.cmd)(conn.long_ctx, short_ctx)
 
-    async def __aexit__(self, *args):
-        await self.aclose()
+    await conn.transport.send_res_msg(res)
 
-class ConnTable:
-    def __init__(self):
-        self.table: set[Conn] = set()
-
-    def add_conn(self, r: asyncio.StreamReader, w: asyncio.StreamWriter):
-        conn = Conn(r, w, self)
-        self.table.add(conn)
-        return conn
-
-    def __iter__(self):
-        return iter(self.table)
-
-    def __len__(self):
-        return len(self.table)
-
-    def __repr__(self) -> str:
-        return repr(self.table)
+    logger.info(f"{msg.cmd} - {msg.body}")
 
 class FastTCP(Blueprint):
     # 在这里需要理解socket的本质
@@ -112,7 +43,7 @@ class FastTCP(Blueprint):
         try:
             async with conn:
                 while True:
-                    await process_msg(self, conn.long_ctx, conn.transport, logger)
+                    await _one_thing(self, conn)
         except NORMAL_EXIT_ACTION as e:
             logger.debug("conn 常退出", e)
         except Exception as e:
