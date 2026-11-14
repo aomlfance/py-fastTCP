@@ -1,8 +1,8 @@
 import asyncio
 import struct
-
+from .utils import Async
 from .request_dq import RequestDequeManager
-from typing import Any, Protocol
+from typing import Any, Protocol, Callable, Self
 from .exceptions import ExitSignal
 import io
 from .msg import RequestMessage, ResponseMessage, _UnificationMessage
@@ -42,7 +42,7 @@ class BaseSocket:
             raise ExitSignal("超时")
 
         if not chunk:
-            raise ExitSignal("客户端退出")
+            raise ExitSignal("连接结束")
         else:
             return chunk
 
@@ -71,7 +71,36 @@ class BaseSocket:
 
     async def aclose(self):
         self.writer.close()
+
         await self.writer.wait_closed()
+
+class TakeHookSocket(BaseSocket):
+    def __init__(
+            self,
+            reader: asyncio.StreamReader,
+            writer: asyncio.StreamWriter,
+            timeout: int | float = float('inf'),
+            buffer_size: int = 1024 * 64
+    ):
+        super().__init__(reader, writer, timeout, buffer_size)
+
+        self.hook: list[
+            Callable[[Self], Any]
+        ] = []
+
+    async def aclose(self):
+        await super().aclose()
+
+        error = None
+
+        for h in self.hook:
+            try:
+                await Async(h)(self)
+            except BaseException as e:
+                error = e
+
+        if error is not None:
+            raise error
 
 class _Socket(BaseSocket):
 

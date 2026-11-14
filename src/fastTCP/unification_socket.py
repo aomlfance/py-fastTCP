@@ -1,10 +1,11 @@
-from typing import Callable, Any, TypeAlias
+from typing import Callable, Any, TypeAlias, Coroutine
 from ipaddress import ip_address
 from .context import ConnContext
-from .socket_ import _Socket
+from .socket_ import TakeHookSocket
 from .exceptions import ExitSignal
 from .handler import process_msg
 from .route import Blueprint
+from .utils import Async
 import asyncio
 import logging
 
@@ -14,26 +15,23 @@ logger = logging.getLogger(__name__)
 
 NORMAL_EXIT_ACTION = ExitSignal, ConnectionAbortedError, ConnectionResetError, BrokenPipeError
 
-def _log_exit_log(conn: "Conn", exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
-    if not(exc_type and exc_val and exc_tb):
-        return
-
-    if exc_type in NORMAL_EXIT_ACTION:
-        logger.info(f"连接常退出: " + exc_type.__name__)
-
 Host: TypeAlias = str
 Address: TypeAlias = tuple[Host, ...] | None
 
 class Conn:
-    def __init__(self, r: asyncio.StreamReader, w: asyncio.StreamWriter, home: ConnTable | None = None):
-        self.reader = r
-        self.writer = w
-
-        self.socket = _Socket(r, w)
+    def __init__(
+            self,
+            r: asyncio.StreamReader,
+            w: asyncio.StreamWriter,
+            home: ConnTable | None = None,
+            timeout: int | float = float("inf"),
+            buffer_size: int = 1024 * 1024
+    ):
+        self.socket = TakeHookSocket(r, w, timeout, buffer_size)
 
         # 对于UNIX DOMAIN目前不考虑
-        sock_name: Address = self.writer.get_extra_info("sockname")
-        peer_name: Address = self.writer.get_extra_info("peername")
+        sock_name: Address = self.socket.writer.get_extra_info("sockname")
+        peer_name: Address = self.socket.writer.get_extra_info("peername")
 
         if not sock_name or not peer_name:
             raise ConnectionResetError("无法获得双方的地址,连接不可用.")
@@ -44,33 +42,25 @@ class Conn:
         )
 
         self.home = home
-        self.exit_hooks: list[Callable[[Conn, type[BaseException] | None, BaseException | None, TracebackType | None], Any]] = []
+        self.socket.hook.append(lambda _: self.leave_home)
 
-    async def aclose(self):
-        self.writer.close()
-        await self.writer.wait_closed()
-
+    def leave_home(self):
         if self.home is None:
             return
 
         try:
             self.home.table.remove(self)
         except KeyError:
-            pass
+            return
+
+    async def aclose(self):
+        await self.socket.aclose()
 
     async def __aenter__(self):
         return self
 
-    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
+    async def __aexit__(self, *args):
         await self.aclose()
-
-        for c in self.exit_hooks:
-            c(self, exc_type, exc_val, exc_tb)
-
-        if exc_type in NORMAL_EXIT_ACTION:
-            return True # 静默
-
-        return None
 
 class ConnTable:
     def __init__(self):
@@ -89,10 +79,6 @@ class ConnTable:
 
     def __repr__(self) -> str:
         return repr(self.table)
-
-def _take_exit_log_hook(conn: Conn) -> Conn:
-    conn.exit_hooks.append(_log_exit_log)
-    return conn
 
 class FastTCP(Blueprint):
     # 在这里需要理解socket的本质
