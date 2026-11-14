@@ -2,6 +2,7 @@ from typing import Callable, Any, TypeAlias, Coroutine
 from ipaddress import ip_address
 from .context import ConnContext
 from .socket_ import TakeHookSocket
+from .tr import Transport
 from .exceptions import ExitSignal
 from .handler import process_msg
 from .route import Blueprint
@@ -27,11 +28,12 @@ class Conn:
             timeout: int | float = float("inf"),
             buffer_size: int = 1024 * 1024
     ):
-        self.socket = TakeHookSocket(r, w, timeout, buffer_size)
+        self._socket = TakeHookSocket(r, w, timeout, buffer_size)
+        self.transport = Transport(self._socket)
 
         # 对于UNIX DOMAIN目前不考虑
-        sock_name: Address = self.socket.writer.get_extra_info("sockname")
-        peer_name: Address = self.socket.writer.get_extra_info("peername")
+        sock_name: Address = self._socket.writer.get_extra_info("sockname")
+        peer_name: Address = self._socket.writer.get_extra_info("peername")
 
         if not sock_name or not peer_name:
             raise ConnectionResetError("无法获得双方的地址,连接不可用.")
@@ -42,9 +44,15 @@ class Conn:
         )
 
         self.home = home
-        self.socket.hook.append(lambda _: self.leave_home)
+        self._socket.hook.append(lambda _: self._leave_home)
 
-    def leave_home(self):
+    def _fake(self, func):
+        ...
+
+    def add_hook(self, func: Callable[]):
+        return self._socket.hook.append()
+
+    def _leave_home(self):
         if self.home is None:
             return
 
@@ -54,7 +62,7 @@ class Conn:
             return
 
     async def aclose(self):
-        await self.socket.aclose()
+        await self._socket.aclose()
 
     async def __aenter__(self):
         return self
@@ -93,15 +101,15 @@ class FastTCP(Blueprint):
 
     async def _main_handler(self, conn: Conn):
         async with conn:
-            while not conn.socket.writer.is_closing():
-                await process_msg(self, conn.long_ctx, conn.socket, logger)
+            while not conn._socket.writer.is_closing():
+                await process_msg(self, conn.long_ctx, conn._socket, logger)
 
     async def serve_forever(self, *args, **kwargs):
         async with await asyncio.start_server(
                 (
                         lambda r, w:
                         self._main_handler(
-                            _take_exit_log_hook(self.conn_table.add_conn(r, w))
+                            self.conn_table.add_conn(r, w)
                         )
                 ),  # -> Core
                 *args, **kwargs
@@ -111,7 +119,7 @@ class FastTCP(Blueprint):
     async def connect(self, *args, **kwargs):
         r, w = await asyncio.open_connection(*args, **kwargs)
 
-        conn = _take_exit_log_hook(self.conn_table.add_conn(r, w))
+        conn = self.conn_table.add_conn(r, w)
 
         asyncio.create_task(self._main_handler(conn))
 
