@@ -46,10 +46,10 @@ class Transport:
 
     async def send_req_msg(self, req_msg: RequestMessage):
         await self._send_message(req_msg)
-
+    
     async def send_res_msg(self, res_msg: ResponseMessage):
-        await self._send_message(res_msg)
-
+        await self.send_res_msg(res_msg)
+        
     async def _send_message(self, message: ResponseMessage | RequestMessage):
         message = _UnificationMessage(message)
 
@@ -59,5 +59,8 @@ class Transport:
             struct.pack("!I", len(message.body)) +
             message.body
         )
-
+        
         await self._socket.drain()
+
+    async def aclose(self):
+        await self._socket.aclose()

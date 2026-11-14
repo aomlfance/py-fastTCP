@@ -84,7 +84,7 @@ class TakeHookSocket(BaseSocket):
     ):
         super().__init__(reader, writer, timeout, buffer_size)
 
-        self.hook: list[
+        self.hooks: list[
             Callable[[Self], Any]
         ] = []
 
@@ -93,7 +93,7 @@ class TakeHookSocket(BaseSocket):
 
         error = None
 
-        for h in self.hook:
+        for h in self.hooks:
             try:
                 await Async(h)(self)
             except BaseException as e:

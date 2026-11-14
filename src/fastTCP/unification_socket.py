@@ -28,12 +28,12 @@ class Conn:
             timeout: int | float = float("inf"),
             buffer_size: int = 1024 * 1024
     ):
-        self._socket = TakeHookSocket(r, w, timeout, buffer_size)
-        self.transport = Transport(self._socket)
+        socket = TakeHookSocket(r, w, timeout, buffer_size)
+        self.hooks = socket.hooks # 保留引用
 
         # 对于UNIX DOMAIN目前不考虑
-        sock_name: Address = self._socket.writer.get_extra_info("sockname")
-        peer_name: Address = self._socket.writer.get_extra_info("peername")
+        sock_name: Address = socket.writer.get_extra_info("sockname")
+        peer_name: Address = socket.writer.get_extra_info("peername")
 
         if not sock_name or not peer_name:
             raise ConnectionResetError("无法获得双方的地址,连接不可用.")
@@ -43,14 +43,14 @@ class Conn:
             peer_name = ip_address(peer_name[0])
         )
 
+        self.hooks.append(lambda _: self._leave_home())
+
         self.home = home
-        self._socket.hook.append(lambda _: self._leave_home)
+        self.net_dp = asyncio.Queue()
+        self.local_dp = asyncio.Queue()
 
-    def _fake(self, func):
-        ...
-
-    def add_hook(self, func: Callable[]):
-        return self._socket.hook.append()
+        # 转交所有权
+        self.transport = Transport(socket)
 
     def _leave_home(self):
         if self.home is None:
@@ -62,7 +62,7 @@ class Conn:
             return
 
     async def aclose(self):
-        await self._socket.aclose()
+        await self.transport.aclose()
 
     async def __aenter__(self):
         return self
@@ -100,9 +100,15 @@ class FastTCP(Blueprint):
         self.conn_table = ConnTable()
 
     async def _main_handler(self, conn: Conn):
-        async with conn:
-            while not conn._socket.writer.is_closing():
-                await process_msg(self, conn.long_ctx, conn._socket, logger)
+        try:
+            async with conn:
+                while True:
+                    await process_msg(self, conn.long_ctx, conn.transport, logger)
+        except NORMAL_EXIT_ACTION as e:
+            logger.debug("conn 常退出", e)
+        except Exception as e:
+            logger.error("conn 错误", e)
+
 
     async def serve_forever(self, *args, **kwargs):
         async with await asyncio.start_server(
