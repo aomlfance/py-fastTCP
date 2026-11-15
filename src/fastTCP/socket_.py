@@ -1,33 +1,24 @@
 import asyncio
-import struct
 from .utils import Async
-from .request_dq import RequestDequeManager
 from typing import Any, Protocol, Callable, Self
-from .exceptions import ExitSignal
 import io
-from .msg import RequestMessage, ResponseMessage, _UnificationMessage
-from .request import make_requests
-
-class Socket(Protocol):
-    """实际向外开放的类"""
-    # 实际接收由路由处理
-    address: tuple
-
-    async def request(self, cmd: str , body: Any) -> ResponseMessage: ...
 
 class BaseSocket:
+    timeout = float("inf")
+    buffer_size = 1024 * 64
+
     def __init__(
             self,
             reader: asyncio.StreamReader,
             writer: asyncio.StreamWriter,
-            timeout: int | float = float('inf'),
-            buffer_size: int = 1024 * 64
+            timeout: int | float | None = None,
+            buffer_size: int | None = None
     ):
         self.reader = reader
         self.writer = writer
 
-        self.timeout = timeout
-        self.buffer_size = buffer_size
+        self.timeout = timeout or self.timeout
+        self.buffer_size = buffer_size or self.buffer_size
 
     async def read(self, size: int, timeout: int | float | None = None):
         if timeout is None:
@@ -39,10 +30,10 @@ class BaseSocket:
                 timeout
             )
         except asyncio.TimeoutError:
-            raise ExitSignal("超时")
+            raise ConnectionResetError("超时")
 
         if not chunk:
-            raise ExitSignal("连接结束")
+            raise ConnectionResetError("连接结束")
         else:
             return chunk
 
@@ -64,6 +55,10 @@ class BaseSocket:
         return bytes_io.getvalue()
 
     def write(self, bytes_: bytes):
+        # 禁止再往缓冲区写入数据
+        if self.writer.is_closing():
+            raise BrokenPipeError("连接已经关闭")
+
         self.writer.write(bytes_)
 
     async def drain(self):
@@ -84,12 +79,18 @@ class TakeHookSocket(BaseSocket):
     ):
         super().__init__(reader, writer, timeout, buffer_size)
 
+        self._lock = asyncio.Lock()
         self.hooks: list[
             Callable[[Self], Any]
         ] = []
 
     async def aclose(self):
-        await super().aclose()
+        async with self._lock:
+            sc = self.writer.is_closing()
+            await super().aclose()
+
+        if sc:
+            return
 
         error = None
 
