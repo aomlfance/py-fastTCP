@@ -1,10 +1,15 @@
-from typing import TypeAlias, Callable, Self, Any, Coroutine
-from .socket_ import TakeHookSocket
+from typing import TypeAlias, Callable, Self, Any, Coroutine, NoReturn
+from .socket_ import TakeHookSocket, BaseSocket
 from .utils import Async, Address, get_address
 from ipaddress import ip_address, IPv6Address, IPv4Address
 import asyncio
 
 Producer = Callable[[], Coroutine]
+Pipe = asyncio.Queue[Producer]
+
+async def default_job(pipe: Pipe):
+    while True:
+        await (await pipe.get())()
 
 class Conn[Add = Address]:
     sock_name: Add
@@ -12,22 +17,19 @@ class Conn[Add = Address]:
 
     def __init__(
             self,
-            r: asyncio.StreamReader,
-            w: asyncio.StreamWriter,
-            home: ConnTable | None = None,
-            timeout: int | float = float("inf"),
-            buffer_size: int = 1024 * 1024
+            socket: TakeHookSocket,
+            home: ConnTable | None = None
     ):
-        self.socket = TakeHookSocket(r, w, timeout, buffer_size)
+        self.socket = socket
         self.sock_name, self.peer_name = get_address(self.socket.writer)
 
-        self.hooks: list[Callable[[Self], Any]] = []
+        self.hooks: list[Callable[[Conn], Any]] = []
         self.socket.hooks.append(lambda _: self._call_conn_hooks())
 
         self.home = home
-        self.hooks.append(lambda _: self._leave_home())
+        self.hooks.append(type(self)._leave_home)
 
-        self.reader_queue: asyncio.Queue[Producer] = asyncio.Queue()
+        self.reader_queue: asyncio.Queue[Producer] = asyncio.Queue() # 先保持对称
         self.writer_queue: asyncio.Queue[Producer] = asyncio.Queue()
 
     async def _call_conn_hooks(self):

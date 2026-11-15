@@ -1,7 +1,7 @@
 import asyncio
 import io
 from .utils import Async
-from typing import Any, Callable, Self
+from typing import Any, Callable
 
 class BaseSocket:
     timeout = float("inf")
@@ -80,9 +80,8 @@ class TakeHookSocket(BaseSocket):
         super().__init__(reader, writer, timeout, buffer_size)
 
         self._lock = asyncio.Lock()
-        self._fut: None | asyncio.Future[None] = None
         self.hooks: list[
-            Callable[[Self], Any]
+            Callable[[TakeHookSocket], Any]
         ] = [] # 如果是异步代码推荐使用create_task
 
     async def aclose(self):
