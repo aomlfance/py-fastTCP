@@ -1,4 +1,4 @@
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Literal, Coroutine
 import inspect
 import asyncio
 from warnings import warn
@@ -45,7 +45,7 @@ class Async:
         将函数包装为异步
         :param handler: 原函数
         """
-        self.handler = handler
+        self.handler = self.__wrapped__ = handler
         self.way = way
 
     @property
@@ -60,3 +60,10 @@ class Async:
                 return await asyncio.to_thread(self.handler, *args, **kwargs)
             else:
                 return self.handler(*args, **kwargs)
+
+class TaskProducer:
+    def __init__(self, producer: Callable[..., Coroutine]):
+        self.producer =  self.__wrapped__ = producer
+
+    async def __call__(self, *args, **kwargs):
+        asyncio.create_task(self.producer(*args, **kwargs))
