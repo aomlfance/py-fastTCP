@@ -1,4 +1,5 @@
 import asyncio
+import io
 from .utils import Async
 from typing import Any, Callable, Self
 
@@ -82,11 +83,12 @@ class TakeHookSocket(BaseSocket):
         self._fut: None | asyncio.Future[None] = None
         self.hooks: list[
             Callable[[Self], Any]
-        ] = [] # 如果是异步代码最后使用create_
+        ] = [] # 如果是异步代码推荐使用create_task
 
     async def aclose(self):
         async with self._lock:
             sc = self.writer.is_closing()
+
             await super().aclose()
 
         if sc:
