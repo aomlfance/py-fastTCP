@@ -1,15 +1,13 @@
-from typing import TypeAlias
+from typing import TypeAlias, Callable, Self, Any
 from .socket_ import TakeHookSocket
-from .context import ConnContext
-from .tr import Transport
-from .request import make_requests
+from .utils import Async
 from ipaddress import ip_address
 import asyncio
 
 Host: TypeAlias = str
-Address: TypeAlias = tuple[Host, ...] | None
+Address: TypeAlias = tuple[Host, ...]
 
-class Conn[Res]:
+class Conn:
     def __init__(
             self,
             r: asyncio.StreamReader,
@@ -18,39 +16,36 @@ class Conn[Res]:
             timeout: int | float = float("inf"),
             buffer_size: int = 1024 * 1024
     ):
-        socket = TakeHookSocket(r, w, timeout, buffer_size)
-        self.hooks = socket.hooks  # 保留引用
+        self.socket = TakeHookSocket(r, w, timeout, buffer_size)
+        self.hooks: list[Callable[[Self], Any]] = []
+        self.socket.hooks.append(lambda _: self._call_conn_hooks())
 
         # 对于UNIX DOMAIN目前不考虑
-        sock_name: Address = socket.writer.get_extra_info("sockname")
-        peer_name: Address = socket.writer.get_extra_info("peername")
-
+        sock_name: Address | None = self.socket.writer.get_extra_info("sockname")
+        peer_name: Address | None = self.socket.writer.get_extra_info("peername")
         if not sock_name or not peer_name:
             raise ConnectionResetError("无法获得双方的地址,连接不可用.")
-
-        self.long_ctx = ConnContext(
-            sock_name=ip_address(sock_name[0]),
-            peer_name=ip_address(peer_name[0])
-        )
-
-        self.hooks.append(lambda _: self._leave_home())
+        self.sock_name = ip_address(sock_name[0])
+        self.peer_name = ip_address(peer_name[0])
 
         self.home = home
-        self.net_dp: asyncio.Queue[asyncio.Future[Res]] = asyncio.Queue()
+        self.hooks.append(lambda _: self._leave_home())
+
+        self.net_dp = asyncio.Queue()
         self.local_dp = asyncio.Queue()
-
-        # 转交所有权
-        self.transport = Transport(socket)
-
         self.write_queue = asyncio.Queue()
 
-    async def request(self, cmd: str, data) -> Res:
-        fut = asyncio.Future()
-        await self.net_dp.put(fut)
+    async def _call_conn_hooks(self):
+        error = None
 
-        await self.transport.send_req_msg(make_requests(cmd, data))
+        for h in self.hooks:
+            try:
+                await Async(h)(self)
+            except BaseException as e:
+                error = e
 
-        return await fut
+        if error is not None:
+            raise error
 
     def _leave_home(self):
         if self.home is None:
@@ -62,14 +57,7 @@ class Conn[Res]:
             return
 
     async def aclose(self):
-        await self.transport.aclose()
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *args):
-        await self.aclose()
-
+        await self.socket.aclose()
 
 class ConnTable:
     def __init__(self):
