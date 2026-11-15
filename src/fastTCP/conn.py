@@ -1,13 +1,15 @@
-from typing import TypeAlias, Callable, Self, Any
+from typing import TypeAlias, Callable, Self, Any, Coroutine
 from .socket_ import TakeHookSocket
-from .utils import Async
-from ipaddress import ip_address
+from .utils import Async, Address, get_address
+from ipaddress import ip_address, IPv6Address, IPv4Address
 import asyncio
 
-Host: TypeAlias = str
-Address: TypeAlias = tuple[Host, ...]
+Producer = Callable[[], Coroutine]
 
-class Conn:
+class Conn[Add = Address]:
+    sock_name: Add
+    peer_name: Add
+
     def __init__(
             self,
             r: asyncio.StreamReader,
@@ -17,23 +19,16 @@ class Conn:
             buffer_size: int = 1024 * 1024
     ):
         self.socket = TakeHookSocket(r, w, timeout, buffer_size)
+        self.sock_name, self.peer_name = get_address(self.socket.writer)
+
         self.hooks: list[Callable[[Self], Any]] = []
         self.socket.hooks.append(lambda _: self._call_conn_hooks())
-
-        # 对于UNIX DOMAIN目前不考虑
-        sock_name: Address | None = self.socket.writer.get_extra_info("sockname")
-        peer_name: Address | None = self.socket.writer.get_extra_info("peername")
-        if not sock_name or not peer_name:
-            raise ConnectionResetError("无法获得双方的地址,连接不可用.")
-        self.sock_name = ip_address(sock_name[0])
-        self.peer_name = ip_address(peer_name[0])
 
         self.home = home
         self.hooks.append(lambda _: self._leave_home())
 
-        self.net_dp = asyncio.Queue()
-        self.local_dp = asyncio.Queue()
-        self.write_queue = asyncio.Queue()
+        self.reader_queue: asyncio.Queue[Producer] = asyncio.Queue()
+        self.writer_queue: asyncio.Queue[Producer] = asyncio.Queue()
 
     async def _call_conn_hooks(self):
         error = None

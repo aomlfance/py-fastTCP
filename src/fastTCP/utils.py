@@ -2,6 +2,21 @@ from typing import Any, Callable, Literal, Coroutine
 import inspect
 import asyncio
 from warnings import warn
+from ipaddress import IPv6Address, IPv4Address, ip_address
+
+OrigAddress = tuple[str, ...] | str | None
+Address = IPv4Address | IPv6Address | str | None
+
+def get_address(w: asyncio.StreamWriter) -> tuple[Address, Address]:
+    os: OrigAddress = w.get_extra_info("sockname")
+    op: OrigAddress = w.get_extra_info("peername")
+
+    if isinstance(os, tuple) and isinstance(op, tuple):
+        return ip_address(os[0]), ip_address(op[0])
+    elif not isinstance(os, tuple) and not isinstance(op, tuple):
+        return os, op
+    else:
+        raise AssertionError("无法理解的地址")
 
 def name(obj: Any) -> str:
     return obj.__name__ if hasattr(obj, "__name__") else str(obj)
