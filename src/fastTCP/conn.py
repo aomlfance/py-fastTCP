@@ -1,10 +1,15 @@
-from typing import Callable, Any, Coroutine
+from functools import wraps
+from typing import Callable, Any, Coroutine, TypeVar
 from .socket_ import TakeHookSocket
 from .utils import Async, Address, get_address
 import asyncio
 
+from types import TracebackType
+
 Producer = Callable[[], Coroutine]
 Pipe = asyncio.Queue[Producer]
+
+_T = TypeVar("_T")
 
 class Conn[Add = Address]:
     sock_name: Add
@@ -48,6 +53,20 @@ class Conn[Add = Address]:
         except KeyError:
             return
 
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
+        await self.aclose()
+
+        if exc_type is None:
+            return None
+
+        if issubclass(exc_type, ConnectionError):
+            return True
+        else:
+            return False
+
     async def aclose(self):
         await self.socket.aclose()
 
@@ -56,7 +75,7 @@ class ConnTable:
         self.table: set[Conn] = set()
 
     def add_conn(self, r: asyncio.StreamReader, w: asyncio.StreamWriter):
-        conn = Conn(r, w, self)
+        conn = Conn(TakeHookSocket(r, w), self)
         self.table.add(conn)
         return conn
 

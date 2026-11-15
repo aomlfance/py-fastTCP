@@ -1,4 +1,5 @@
-from .conn import Conn, ConnTable
+from .tr import Transport
+from .conn import Conn, ConnTable, Pipe
 from .exceptions import ExitSignal
 from .context import MsgContext
 from .route import Blueprint
@@ -28,6 +29,17 @@ async def _one_thing(bp: Blueprint, conn: Conn):
 
     logger.info(f"{msg.cmd} - {msg.body}")
 
+async def serialize(conn: Conn, pipe: Pipe):
+    async with conn:
+        while True:
+            await (await pipe.get())()
+
+async def receive(conn: Conn):
+    await Transport(conn.socket).receive()
+
+async def create_receive_loop(conn: Conn):
+    ...
+
 class FastTCP(Blueprint):
     # 在这里需要理解socket的本质
     # 这里论述一下, 因为以下要统一, 并且server client也是有一个共同的基
@@ -40,15 +52,12 @@ class FastTCP(Blueprint):
         self.conn_table = ConnTable()
 
     async def _main_handler(self, conn: Conn):
-        try:
-            async with conn:
-                while True:
-                    await _one_thing(self, conn)
-        except NORMAL_EXIT_ACTION as e:
-            logger.debug("conn 常退出", e)
-        except Exception as e:
-            logger.error("conn 错误", e)
+        ...
 
+    async def _handler(self, conn: Conn):
+        asyncio.create_task(serialize(conn, conn.reader_queue))
+        asyncio.create_task(serialize(conn, conn.writer_queue))
+        await self._main_handler(conn)
 
     async def serve_forever(self, *args, **kwargs):
         async with await asyncio.start_server(
