@@ -1,15 +1,10 @@
-from typing import TypeAlias, Callable, Self, Any, Coroutine, NoReturn
-from .socket_ import TakeHookSocket, BaseSocket
+from typing import Callable, Any, Coroutine
+from .socket_ import TakeHookSocket
 from .utils import Async, Address, get_address
-from ipaddress import ip_address, IPv6Address, IPv4Address
 import asyncio
 
 Producer = Callable[[], Coroutine]
 Pipe = asyncio.Queue[Producer]
-
-async def default_job(pipe: Pipe):
-    while True:
-        await (await pipe.get())()
 
 class Conn[Add = Address]:
     sock_name: Add
