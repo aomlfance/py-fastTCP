@@ -1,4 +1,4 @@
-from .unification_socket import Conn
+from .frame import Conn
 from .context import MsgContext,
 from .route import Blueprint
 from .msg import ResponseMessage, RequestMessage

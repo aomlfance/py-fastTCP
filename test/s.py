@@ -1,4 +1,4 @@
-from fastTCP.unification_socket import FastTCP
+from fastTCP.frame import FastTCP
 from asyncio import run
 
 app = FastTCP()

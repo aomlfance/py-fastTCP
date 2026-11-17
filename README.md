@@ -40,7 +40,7 @@ pip install -e .
 server
 
 ```python
-from fastTCP.unification_socket import FastTCP
+from fastTCP.frame import FastTCP
 import asyncio
 
 app = FastTCP()
@@ -56,7 +56,7 @@ asyncio.run(app.serve_forever("127.0.0.1", 8964))
 client
 
 ```python
-from fastTCP.unification_socket import FastTCP
+from fastTCP.frame import FastTCP
 import asyncio
 
 client = FastTCP()

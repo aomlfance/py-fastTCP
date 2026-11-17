@@ -1,7 +1,6 @@
-from functools import wraps
 from typing import Callable, Any, Coroutine, TypeVar
 from .socket_ import TakeHookSocket
-from .utils import Async, Address, get_address
+from ..utils import Async, Address, get_address
 import asyncio
 
 from types import TracebackType
@@ -28,9 +27,6 @@ class Conn[Add = Address]:
 
         self.home = home
         self.hooks.append(type(self)._leave_home)
-
-        self.reader_queue: asyncio.Queue[Producer] = asyncio.Queue() # 先保持对称
-        self.writer_queue: asyncio.Queue[Producer] = asyncio.Queue()
 
     async def _call_conn_hooks(self):
         error = None

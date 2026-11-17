@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastTCP.unification_socket import FastTCP
+from fastTCP.frame import FastTCP
 from fastTCP.context import ConnContext, MsgContext
 from asyncio import run
 
