@@ -6,7 +6,7 @@ import asyncio
 from types import TracebackType
 
 Producer = Callable[[], Coroutine]
-Pipe = asyncio.Queue[Producer]
+Pipe = asyncio.Queue[Producer | None]
 
 _T = TypeVar("_T")
 

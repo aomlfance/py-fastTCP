@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from .conn import Conn, ConnTable
+from typing import Coroutine
 import asyncio
 import logging
 
@@ -17,7 +18,7 @@ class BaseFrame(ABC):
         self.conn_table = ConnTable()
 
     @abstractmethod
-    async def handler(self, conn: Conn):
+    def handler(self, conn: Conn) -> Coroutine:
         ...
 
     async def serve_forever(self, *args, **kwargs):
