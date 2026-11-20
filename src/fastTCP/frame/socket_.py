@@ -17,25 +17,29 @@ class BaseSocket:
         self.reader = reader
         self.writer = writer
 
+        self.read_lock = asyncio.Lock()
+        self.write_lock = asyncio.Lock()
+
         self.timeout = timeout or self.timeout
         self.buffer_size = buffer_size or self.buffer_size
 
     async def read(self, size: int, timeout: int | float | None = None):
-        if timeout is None:
-            timeout = self.timeout
+        async with self.read_lock:
+            if timeout is None:
+                timeout = self.timeout
 
-        try:
-            chunk = await asyncio.wait_for(
-                self.reader.read(size),
-                timeout
-            )
-        except asyncio.TimeoutError:
-            raise ConnectionResetError("超时")
+            try:
+                chunk = await asyncio.wait_for(
+                    self.reader.read(size),
+                    timeout
+                )
+            except asyncio.TimeoutError:
+                raise ConnectionResetError("超时")
 
-        if not chunk:
-            raise ConnectionResetError("连接结束")
-        else:
-            return chunk
+            if not chunk:
+                raise ConnectionResetError("连接结束")
+            else:
+                return chunk
 
     async def readexactly(self, size: int, timeout: int | float | None = None, buffer_size: int | None = None):
         if buffer_size is None:

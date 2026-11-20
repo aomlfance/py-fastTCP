@@ -1,8 +1,19 @@
 import asyncio
-from .frame.conn import Conn, Pipe
+from .frame.conn import Conn, Pipe, Producer
 from .frame.frame import BaseFrame
-from .msg import RequestMessage
+from .msg import RequestMessage, ResponseMessage
 from .tr import Transport
+
+class Session:
+    def __init__(self, conn: Conn):
+        self.conn = conn
+
+        self.tr = Transport(conn.socket)
+
+        self.net_dq: asyncio.Queue[asyncio.Future[ResponseMessage]] = asyncio.Queue()
+
+async def shunt(tr: Transport):
+    await tr.receive()
 
 async def serial(pipe: Pipe):
     while True:
@@ -30,17 +41,20 @@ async def ont_thing(tr: Transport):
     if not isinstance(msg, RequestMessage):
         return
 
-
-
 class FastTCP(BaseFrame):
     async def handler(self, conn: Conn):
-        r_pipe = asyncio.Queue()
         w_pipe = asyncio.Queue()
 
-        await with_serial_task(conn.hooks, r_pipe)
         await with_serial_task(conn.hooks, w_pipe)
 
-        tran_sport = Transport(conn.socket)
+        session = Session(conn)
 
         while True:
-            await r_pipe.put(tran_sport.receive())
+            msg = await session.tr.receive()
+
+            if isinstance(msg, ResponseMessage):
+                if session.net_dq.empty():
+                    return
+
+                session.net_dq.get_nowait().set_result(msg)
+
