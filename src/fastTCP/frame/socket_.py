@@ -17,9 +17,6 @@ class BaseSocket:
         self.reader = reader
         self.writer = writer
 
-        self.read_lock = asyncio.Lock()
-        self.write_lock = asyncio.Lock()
-
         self.timeout = timeout or self.timeout
         self.buffer_size = buffer_size or self.buffer_size
 
