@@ -3,6 +3,7 @@ from functools import wraps
 from ipaddress import IPv4Address, IPv6Address
 from typing import Literal, Any, Callable, Coroutine, TypeVar
 from .context import MsgContext, ConnContext
+from .request import make_requests
 from .route import Blueprint
 from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
@@ -21,16 +22,29 @@ class Window:
         self._task = asyncio.create_task(self._consume_loop())
 
     async def _consume_loop(self):
-        while (producer := await self._dp.get()) is not None:
+        cancelled = None
+
+        while True:
+            producer = await self._dp.get()
+
+            if producer is None:
+                self.closed = 2
+
+                if cancelled: raise cancelled
+                return
+
             core = producer()
 
             try:
                 await core
+            except asyncio.CancelledError as e:
+                cancelled = e
             except BaseException as e:
                 warn(f"{core!r} 引发了错误 {e!r}")
-                self.send_close_signal()
+            else:
+                continue
 
-        self.closed = 2
+            self.send_close_signal()
 
     def push(self, event: Producer):
         if self.closed:
@@ -52,7 +66,7 @@ class Window:
 
         fut = asyncio.get_running_loop().create_future()
 
-        @wraps
+        @wraps(thing)
         async def wrapper():
             try:
                 fut.set_result(await thing(*args, **kwargs))
@@ -83,11 +97,18 @@ class Session:
 
         self._w_window = Window()
         self._r_window = Window()
+        self._main_task = asyncio.create_task(self._main_loop())
+        print(asyncio.all_tasks(asyncio.get_running_loop()))
 
         self.net_dq: asyncio.Queue[asyncio.Future] = asyncio.Queue()
 
     async def request(self, cmd: str, body: Any):
-        ...
+        fut = asyncio.get_running_loop().create_future()
+
+        await self.net_dq.put(fut)
+        await self._w_window(self.tr.send_req_msg, make_requests(cmd, body))
+
+        return await fut
 
     async def _handle_req_msg(self, msg: RequestMessage):
         s_ctx = MsgContext(request=msg)
@@ -124,5 +145,5 @@ class FastTCP(BaseFrame):
         if end != "connect":
             Session(self.bp, conn)
 
-    async def connect(self, *args, **kwargs):
+    async def connect(self, *args, **kwargs) -> Session:
         return Session(self.bp, await super().connect(*args, **kwargs))

@@ -1,6 +1,6 @@
 from typing import Any, Callable, get_origin, Annotated, get_args
 
-from utils import TempSignature
+from .utils import TempSignature
 
 import inspect
 from .context import MsgContext, ConnContext

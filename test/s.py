@@ -1,12 +1,14 @@
-from fastTCP.frame import FastTCP
+from logging import basicConfig
+from fastTCP import FastTCP
 from asyncio import run
 
+basicConfig(level=0)
+
 app = FastTCP()
-app2 = FastTCP()
 
 async def main():
-    await app.connect('127.0.0.1', 8080)
+    session = await app.connect('127.0.0.1', 8080)
 
-    res = await next(iter(app.conn_table.TABLE))request("global", "FastTCP")
+    print(await session.request("global", "DD"))
 
 run(main())

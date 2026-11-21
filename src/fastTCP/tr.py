@@ -54,8 +54,9 @@ class Transport:
         message = _UnificationMessage(message)
 
         self._socket.write(
-            struct.pack("!h", len(message.header)) +
             message.header +
+            struct.pack("!H", len(message.bo)) +
+            message.bo +
             struct.pack("!I", len(message.body)) +
             message.body
         )

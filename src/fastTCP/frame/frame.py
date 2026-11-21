@@ -26,7 +26,8 @@ class BaseFrame(ABC):
                 (
                         lambda r, w:
                         self.handler(
-                            self.conn_table.add_conn(r, w)
+                            self.conn_table.add_conn(r, w),
+                            "listen"
                         )
                 ),  # -> Core
                 *args, **kwargs
@@ -38,6 +39,6 @@ class BaseFrame(ABC):
 
         conn = self.conn_table.add_conn(r, w)
 
-        task = asyncio.create_task(self.handler(conn))
+        task = asyncio.create_task(self.handler(conn, "connect"))
 
         return conn
