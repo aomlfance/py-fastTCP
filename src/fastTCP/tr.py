@@ -1,4 +1,4 @@
-from socket_ import BaseSocket
+from .frame.socket_ import BaseSocket
 from enum import Enum, auto
 from .msg import RequestMessage, ResponseMessage, _UnificationMessage
 import struct

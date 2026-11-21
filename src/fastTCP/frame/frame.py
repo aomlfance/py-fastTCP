@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from .conn import Conn, ConnTable
-from typing import Coroutine
+from typing import Coroutine, Literal
 import asyncio
 import logging
 
@@ -18,7 +18,7 @@ class BaseFrame(ABC):
         self.conn_table = ConnTable()
 
     @abstractmethod
-    def handler(self, conn: Conn) -> Coroutine:
+    def handler(self, conn: Conn, end: Literal["connect", "listen"]) -> Coroutine:
         ...
 
     async def serve_forever(self, *args, **kwargs):
@@ -33,11 +33,11 @@ class BaseFrame(ABC):
         ) as server:
             await server.serve_forever()
 
-    async def connect(self, *args, **kwargs):
+    async def connect(self, *args, **kwargs) -> Conn:
         r, w = await asyncio.open_connection(*args, **kwargs)
 
         conn = self.conn_table.add_conn(r, w)
 
-        asyncio.create_task(self.handler(conn))
+        task = asyncio.create_task(self.handler(conn))
 
         return conn

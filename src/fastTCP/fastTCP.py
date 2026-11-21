@@ -1,23 +1,17 @@
 import asyncio
+from functools import wraps
 from ipaddress import IPv4Address, IPv6Address
-from typing import Literal
+from typing import Literal, Any, Callable, Coroutine, TypeVar
 from .context import MsgContext, ConnContext
 from .route import Blueprint
 from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
-from .msg import ResponseMessage
+from .msg import ResponseMessage, RequestMessage
 from warnings import warn
+
 from .tr import Transport
 
-class Session:
-    def __init__(self, conn: Conn[IPv4Address | IPv6Address]):
-        self.conn = conn
-        self.tr = Transport(self.conn.socket)
-        self.long_ctx = ConnContext(
-            peer_name= self.conn.peer_name,
-            sock_name= self.conn.sock_name
-        )
-        self.net_dq: asyncio.Queue[asyncio.Future[ResponseMessage]] = asyncio.Queue()
+_T = TypeVar("_T")
 
 class Window:
     def __init__(self):
@@ -52,6 +46,72 @@ class Window:
         self._sent_closing_signal = True
         self.closed = 1
 
+    async def __call__(self, thing: Callable[..., Coroutine[Any, Any, _T]], *args, **kwargs) -> _T:
+        if self.closed:
+            raise IOError("window will or in closed.")
+
+        fut = asyncio.get_running_loop().create_future()
+
+        @wraps
+        async def wrapper():
+            try:
+                fut.set_result(await thing(*args, **kwargs))
+            except asyncio.CancelledError:
+                raise
+            except BaseException as e:
+                fut.set_exception(e)
+
+        self.push(wrapper)
+
+        return await fut
+
+class Session:
+    def __init__(
+            self,
+            bp: Blueprint,
+            conn: Conn[IPv4Address | IPv6Address]
+    ):
+        self.bp =  bp
+
+        self.conn = conn
+        self.l_ctx = ConnContext(
+            peer_name= self.conn.peer_name,
+            sock_name= self.conn.sock_name
+        )
+
+        self.tr = Transport(self.conn.socket)
+
+        self._w_window = Window()
+        self._r_window = Window()
+
+        self.net_dq: asyncio.Queue[asyncio.Future] = asyncio.Queue()
+
+    async def request(self, cmd: str, body: Any):
+        ...
+
+    async def _handle_req_msg(self, msg: RequestMessage):
+        s_ctx = MsgContext(request=msg)
+
+        res = await self.bp.get_chain(msg.cmd)(self.l_ctx, s_ctx)
+
+        self._w_window.push(lambda: self.tr.send_res_msg(res))
+
+    async def _main_loop(self):
+        while True:
+            try:
+                msg = await self._r_window(self.tr.receive)
+            except IOError, ConnectionResetError:
+                return
+
+            if isinstance(msg, ResponseMessage):
+                if self.net_dq.empty():
+                    continue
+
+                self.net_dq.get_nowait().set_result(msg)
+                continue
+
+            asyncio.create_task(self._handle_req_msg(msg))
+
 class FastTCP(BaseFrame):
     def __init__(self):
         super().__init__()
@@ -60,29 +120,9 @@ class FastTCP(BaseFrame):
     def route(self, *args, **kwargs):
         return self.bp.route(*args, **kwargs)
 
-    async def handler(self, conn: Conn[IPv6Address | IPv4Address]):
-        write_window = Window()
-        conn.hooks.append(lambda _: write_window.send_close_signal())
+    async def handler(self, conn: Conn[IPv6Address | IPv4Address], end: Literal["connect", "listen"]):
+        if end != "connect":
+            Session(self.bp, conn)
 
-        session = Session(conn)
-
-        while True:
-            try:
-                msg = await session.tr.receive()
-            except ConnectionResetError:
-                break
-
-            if isinstance(msg, ResponseMessage):
-                if session.net_dq.empty():
-                    return
-
-                session.net_dq.get_nowait().set_result(msg)
-                return
-
-            short_ctx = MsgContext(request=msg)
-
-            chain = self.bp.get_chain(msg.cmd)
-
-            res = await chain(session.long_ctx, short_ctx)
-
-            write_window.push(lambda : session.tr.send_res_msg(res))
+    async def connect(self, *args, **kwargs):
+        return Session(self.bp, await super().connect(*args, **kwargs))
