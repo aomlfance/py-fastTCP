@@ -55,7 +55,7 @@ class TempSignature:
         return self.handler(*args, **kwargs)
 
 class Async:
-    def __init__(self, handler: Callable, way: Literal["clogging", "thread_pool"]="thread_pool"):
+    def __init__(self, handler: Callable, way: Literal["clogging", "thread_pool"] = "thread_pool"):
         """
         将函数包装为异步
         :param handler: 原函数

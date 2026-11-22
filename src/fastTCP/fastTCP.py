@@ -4,7 +4,8 @@ from ipaddress import IPv4Address, IPv6Address
 from typing import Literal, Any, Callable, Coroutine, TypeVar
 from .context import MsgContext, ConnContext
 from .request import make_requests
-from .route import Blueprint
+from .bp import Blueprint
+from .nc import go_through_chain
 from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
 from .msg import ResponseMessage, RequestMessage
@@ -113,7 +114,7 @@ class Session:
     async def _handle_req_msg(self, msg: RequestMessage):
         s_ctx = MsgContext(request=msg)
 
-        res = await self.bp.get_chain(msg.cmd)(self.l_ctx, s_ctx)
+        res = await self.bp.query(msg.cmd)(self.l_ctx, s_ctx)
 
         self._w_window.push(lambda: self.tr.send_res_msg(res))
 
@@ -141,9 +142,8 @@ class FastTCP(BaseFrame):
     def route(self, *args, **kwargs):
         return self.bp.route(*args, **kwargs)
 
-    async def handler(self, conn: Conn[IPv6Address | IPv4Address], end: Literal["connect", "listen"]):
-        if end != "connect":
-            Session(self.bp, conn)
+    async def handler(self, conn: Conn[IPv6Address | IPv4Address]):
+        Session(self.bp, conn)
 
-    async def connect(self, *args, **kwargs) -> Session:
+    async def connect_to(self, *args, **kwargs) -> Session:
         return Session(self.bp, await super().connect(*args, **kwargs))

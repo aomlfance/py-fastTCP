@@ -18,7 +18,7 @@ class BaseFrame(ABC):
         self.conn_table = ConnTable()
 
     @abstractmethod
-    def handler(self, conn: Conn, end: Literal["connect", "listen"]) -> Coroutine:
+    def handler(self, conn: Conn) -> Coroutine:
         ...
 
     async def serve_forever(self, *args, **kwargs):
@@ -26,8 +26,7 @@ class BaseFrame(ABC):
                 (
                         lambda r, w:
                         self.handler(
-                            self.conn_table.add_conn(r, w),
-                            "listen"
+                            self.conn_table.add_conn(r, w)
                         )
                 ),  # -> Core
                 *args, **kwargs
@@ -38,7 +37,5 @@ class BaseFrame(ABC):
         r, w = await asyncio.open_connection(*args, **kwargs)
 
         conn = self.conn_table.add_conn(r, w)
-
-        task = asyncio.create_task(self.handler(conn, "connect"))
 
         return conn
