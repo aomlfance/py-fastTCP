@@ -2,10 +2,12 @@ import asyncio
 from functools import wraps
 from ipaddress import IPv4Address, IPv6Address
 from typing import Literal, Any, Callable, Coroutine, TypeVar
+
+from . import make_response
 from .context import MsgContext, ConnContext
 from .request import make_requests
 from .bp import Blueprint
-from .nc import go_through_chain
+from .nc import go_through_chain, Ring, Level
 from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
 from .msg import ResponseMessage, RequestMessage
@@ -99,7 +101,6 @@ class Session:
         self._w_window = Window()
         self._r_window = Window()
         self._main_task = asyncio.create_task(self._main_loop())
-        print(asyncio.all_tasks(asyncio.get_running_loop()))
 
         self.net_dq: asyncio.Queue[asyncio.Future] = asyncio.Queue()
 
@@ -114,7 +115,8 @@ class Session:
     async def _handle_req_msg(self, msg: RequestMessage):
         s_ctx = MsgContext(request=msg)
 
-        res = await self.bp.query(msg.cmd)(self.l_ctx, s_ctx)
+        await go_through_chain((self.l_ctx, s_ctx), (Ring(Level.NoneResult, self.bp.query(msg.cmd)), ))
+        res = make_response(s_ctx.result)
 
         self._w_window.push(lambda: self.tr.send_res_msg(res))
 
@@ -145,5 +147,5 @@ class FastTCP(BaseFrame):
     async def handler(self, conn: Conn[IPv6Address | IPv4Address]):
         Session(self.bp, conn)
 
-    async def connect_to(self, *args, **kwargs) -> Session:
+    async def connect(self, *args, **kwargs) -> Session:
         return Session(self.bp, await super().connect(*args, **kwargs))

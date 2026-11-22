@@ -2,7 +2,7 @@ from typing import Callable, TYPE_CHECKING, Any, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
 from warnings import warn
-from injection import call_like_route
+from .injection import call_like_route
 
 if TYPE_CHECKING:
     from .context import ConnContext, MsgContext
