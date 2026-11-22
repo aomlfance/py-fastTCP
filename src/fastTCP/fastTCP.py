@@ -136,16 +136,24 @@ class Session:
 
             asyncio.create_task(self._handle_req_msg(msg))
 
-class FastTCP(BaseFrame):
-    def __init__(self):
+class _FFrame(BaseFrame):
+    def __init__(self, bp: Blueprint):
         super().__init__()
+        self.bp = bp
+
+    async def handler(self, conn: Conn):
+        Session(self.bp, conn)
+
+class FastTCP:
+    def __init__(self):
         self.bp = Blueprint()
+        self.frame = _FFrame(self.bp)
 
     def route(self, *args, **kwargs):
         return self.bp.route(*args, **kwargs)
 
-    async def handler(self, conn: Conn[IPv6Address | IPv4Address]):
-        Session(self.bp, conn)
+    def serve_forever(self):
+        return self.frame.serve_forever()
 
-    async def connect(self, *args, **kwargs) -> Session:
-        return Session(self.bp, await super().connect(*args, **kwargs))
+    async def connect(self, *args, **kwargs):
+        return Session(self.bp, await self.frame.connect(*args, **kwargs))
