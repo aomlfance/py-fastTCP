@@ -115,7 +115,15 @@ class Session:
     async def _handle_req_msg(self, msg: RequestMessage):
         s_ctx = MsgContext(request=msg)
 
-        await go_through_chain((self.l_ctx, s_ctx), (Ring(Level.NoneResult, self.bp.query(msg.cmd)), ))
+        handler = self.bp.query(msg.cmd)
+        if handler is None:
+            handler = lambda : 404
+
+        await go_through_chain(
+            (self.l_ctx, s_ctx),
+            (Ring(Level.NoneResult, handler), )
+        )
+
         res = make_response(s_ctx.result)
 
         self._w_window.push(lambda: self.tr.send_res_msg(res))

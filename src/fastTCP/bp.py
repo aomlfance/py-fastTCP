@@ -1,3 +1,4 @@
+from functools import wraps
 from typing import Callable
 
 class Blueprint:
@@ -14,3 +15,18 @@ class Blueprint:
 
     def query(self, cmd: str) -> Callable | None:
         return self.table.get(cmd)
+
+def retry(times=3):
+    def decorator(func: Callable):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            t = 0
+            while True:
+                try:
+                    func(*args, **kwargs)
+                except Exception:
+                    if t == times:
+                        raise
+                t += 1
+        return wrapper
+    return decorator
