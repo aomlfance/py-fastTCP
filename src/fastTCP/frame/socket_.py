@@ -88,11 +88,8 @@ class TakeHookSocket(BaseSocket):
     async def aclose(self):
         async with self._lock:
             sc = self.writer.is_closing()
+            if sc:
+                return
 
             await super().aclose()
-
-        if sc:
-            return
-
-        with CancelScope(shield=True):
             await self.hook_manager(self)

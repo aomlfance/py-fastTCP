@@ -23,7 +23,6 @@ class Conn[Add = Address]:
         self.sock_name, self.peer_name = get_address(self.socket.writer)
 
         self.hook_manager = HookManager()
-        self.socket.hook_manager.add_async_event(lambda _: self.hook_manager(self))
 
         self.home = home
         self.hook_manager.add_sync_event(type(self)._leave_home)
@@ -40,19 +39,12 @@ class Conn[Add = Address]:
     async def __aenter__(self):
         return self
 
-    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: TracebackType | None):
+    async def __aexit__(self, *_, **__):
         await self.aclose()
-
-        if exc_type is None:
-            return None
-
-        if issubclass(exc_type, ConnectionError):
-            return True
-        else:
-            return False
 
     async def aclose(self):
         await self.socket.aclose()
+        await self.hook_manager(self)
 
 class ConnTable:
     def __init__(self):
