@@ -1,6 +1,9 @@
 import asyncio
 import io
-from ..utils import Async
+
+from anyio import CancelScope
+
+from ..utils import Async, HookManager
 from typing import Any, Callable
 
 class BaseSocket:
@@ -80,9 +83,7 @@ class TakeHookSocket(BaseSocket):
         super().__init__(reader, writer, timeout, buffer_size)
 
         self._lock = asyncio.Lock()
-        self.hooks: list[
-            Callable[[TakeHookSocket], Any]
-        ] = [] # 如果是异步代码推荐使用create_task
+        self.hook_manager = HookManager()
 
     async def aclose(self):
         async with self._lock:
@@ -93,13 +94,5 @@ class TakeHookSocket(BaseSocket):
         if sc:
             return
 
-        error = None
-
-        for h in self.hooks:
-            try:
-                await Async(h)(self)
-            except BaseException as e:
-                error = e
-
-        if error is not None:
-            raise error
+        with CancelScope(shield=True):
+            await self.hook_manager(self)

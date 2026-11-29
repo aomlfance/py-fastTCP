@@ -1,6 +1,6 @@
 from typing import Callable, Any, Coroutine, TypeVar
 from .socket_ import TakeHookSocket
-from ..utils import Async, Address, get_address
+from ..utils import Async, Address, get_address, HookManager
 import asyncio
 
 from types import TracebackType
@@ -22,23 +22,11 @@ class Conn[Add = Address]:
         self.socket = socket
         self.sock_name, self.peer_name = get_address(self.socket.writer)
 
-        self.hooks: list[Callable[[Conn], Any]] = []
-        self.socket.hooks.append(lambda _: self._call_conn_hooks())
+        self.hook_manager = HookManager()
+        self.socket.hook_manager.add_async_event(lambda _: self.hook_manager(self))
 
         self.home = home
-        self.hooks.append(type(self)._leave_home)
-
-    async def _call_conn_hooks(self):
-        error = None
-
-        for h in self.hooks:
-            try:
-                await Async(h)(self)
-            except BaseException as e:
-                error = e
-
-        if error is not None:
-            raise error
+        self.hook_manager.add_sync_event(type(self)._leave_home)
 
     def _leave_home(self):
         if self.home is None:

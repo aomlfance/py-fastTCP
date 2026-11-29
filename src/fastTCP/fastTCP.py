@@ -7,7 +7,7 @@ from . import make_response
 from .context import MsgContext, ConnContext
 from .request import make_requests
 from .bp import Blueprint
-from .nc import go_through_chain, Ring, Level
+from .chain import go_through_chain, Ring, Level
 from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
 from .msg import ResponseMessage, RequestMessage
@@ -160,8 +160,8 @@ class FastTCP:
     def route(self, *args, **kwargs):
         return self.bp.route(*args, **kwargs)
 
-    def serve_forever(self):
-        return self.frame.serve_forever()
+    def serve_forever(self, *args, **kwargs):
+        return self.frame.serve_forever(*args, **kwargs)
 
     async def connect(self, *args, **kwargs):
         return Session(self.bp, await self.frame.connect(*args, **kwargs))

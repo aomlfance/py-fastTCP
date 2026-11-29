@@ -1,4 +1,4 @@
-from typing import Any, Callable, Literal, Coroutine
+from typing import Any, Callable, Literal, Coroutine, Awaitable
 import inspect
 import asyncio
 from warnings import warn
@@ -17,27 +17,6 @@ def get_address(w: asyncio.StreamWriter) -> tuple[Address, Address]:
         return os, op
     else:
         raise AssertionError("无法理解的地址")
-
-def name(obj: Any) -> str:
-    return obj.__name__ if hasattr(obj, "__name__") else str(obj)
-
-def short_name(obj: Any):
-    return repr(obj) if len(repr(obj)) < 12 else repr(obj)[:12]
-
-async def _clear(obj: dict):
-    for n, o in obj.items():
-        if hasattr(o, "aclose") and callable(o.aclose):
-            handler = o.aclose
-        elif hasattr(o, "close") and callable(o.aclose):
-            handler = Async(o.aclose, "clogging")
-        else:
-            continue
-        try:
-            await handler()
-        except (OSError, IOError, BrokenPipeError, ConnectionResetError) as e:
-            warn(f"在释放 {n} 错误: {e}")
-
-    obj.clear()
 
 class TempSignature:
     """支持缓存签名"""
@@ -76,9 +55,32 @@ class Async:
             else:
                 return self.handler(*args, **kwargs)
 
-class TaskProducer:
-    def __init__(self, producer: Callable[..., Coroutine]):
-        self.producer =  self.__wrapped__ = producer
+class HookManager:
+    def __init__(self):
+        self.hooks: list[Callable[..., Coroutine]] = []
+
+    def add_sync_event(self, event: Callable[..., Any]):
+        return self.add_async_event(Async(event, "clogging"))
+
+    def add_async_event(self, event: Callable[..., Coroutine]):
+        self.hooks.append(event)
 
     async def __call__(self, *args, **kwargs):
-        asyncio.create_task(self.producer(*args, **kwargs))
+        cancelled = False
+
+        for ah in self.hooks:
+            try:
+                core = ah(*args, **kwargs)
+            except TypeError as e:
+                warn(f"Type Error参数不匹配: {e}")
+                continue
+
+            try:
+                await core
+            except asyncio.CancelledError:
+                cancelled = True
+            except BaseException as e:
+                warn(f"{ah.__name__ if hasattr(ah, "__name__") else ah} raise {e}")
+
+        if cancelled:
+            raise asyncio.CancelledError
