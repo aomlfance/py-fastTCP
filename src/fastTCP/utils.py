@@ -1,7 +1,7 @@
 from typing import Any, Callable, Literal, Coroutine, Awaitable, TypeVar
 import inspect
 import asyncio
-from exceptions import ResultAndCancelled, ExceptionAndCancelled
+from .exceptions import ResultAndCancelled, ExceptionAndCancelled
 from ipaddress import IPv6Address, IPv4Address, ip_address
 from .logger import logger
 

@@ -22,8 +22,6 @@ class Ring:
     lintel: Level
     caller: Callable
 
-type Chain = list[Ring]
-
 def work_out_height(result: Any) -> Level:
     if result is None:
         return Level.NoneResult
