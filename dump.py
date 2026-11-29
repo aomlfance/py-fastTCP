@@ -14,10 +14,16 @@ def walk(path: str):
 
 f = open("dump.txt", "w")
 
+t = 0
+
 for i in walk("src/fastTCP"):
     if "__pycache__" in i:
         continue
     f.write(f"========{i}========\n")
 
     with open(i) as _f_:
-        f.write(_f_.read() + "\n")
+        chunk  = _f_.read()
+        t += chunk.count("\n")
+        f.write(chunk + "\n")
+
+print(t)

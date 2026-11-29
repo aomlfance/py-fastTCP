@@ -1,42 +1,12 @@
-from typing import Any, Callable, get_origin, Annotated, get_args
-
-from .utils import TempSignature
-
+from typing import Callable
 import inspect
 from .context import MsgContext, ConnContext
-import logging
 from .utils import Async
-from .exceptions import Abort
-
-logger = logging.getLogger(__name__)
 
 async def inject_to_call(handler: Callable, long_ctx: ConnContext, short_ctx: MsgContext):
-    # 我也不知道要叫什么名字
-    try:
-        injection_kwargs = await inject(long_ctx, short_ctx, inspect.signature(handler))
+    injection_kwargs = await inject(long_ctx, short_ctx, inspect.signature(handler))
 
-        return await Async(handler)(**injection_kwargs)
-    except Abort as e:
-        return e.response
-
-class Depend(TempSignature):
-    ...
-
-def get_depend_caller(annotation: Any) -> None | Callable:
-    if get_origin(annotation) != Annotated:
-        return None
-
-    args = get_args(annotation)
-
-    if len(args) != 2:
-        return None
-
-    depend = args[1]
-
-    if not isinstance(depend, Depend):
-        return None
-
-    return depend
+    return await Async(handler)(**injection_kwargs)
 
 async def inject_one(param: inspect.Parameter, long_ctx: ConnContext, short_ctx: MsgContext):
     if param.annotation == ConnContext:
@@ -44,11 +14,7 @@ async def inject_one(param: inspect.Parameter, long_ctx: ConnContext, short_ctx:
     elif param.annotation == MsgContext:
         return short_ctx
 
-    caller = get_depend_caller(param.annotation)
-    if not caller:
-        raise TypeError("Type comments that cannot be parsed.")
-
-    return await inject_to_call(caller, long_ctx, short_ctx)
+    raise TypeError("无法理解的行为")
 
 async def inject(long_ctx: ConnContext, short_ctx: MsgContext, sig: inspect.Signature):
     # 有意思的是inject注入的必要因素, 不是一定是路由

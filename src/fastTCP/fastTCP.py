@@ -2,12 +2,11 @@ import asyncio
 from functools import wraps
 from ipaddress import IPv4Address, IPv6Address
 from typing import Literal, Any, Callable, Coroutine, TypeVar
-
 from . import make_response
 from .context import MsgContext, ConnContext
 from .request import make_requests
 from .bp import Blueprint
-from .chain import go_through_chain, Ring, Level
+from .chain import go_through_chain
 from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
 from .msg import ResponseMessage, RequestMessage
@@ -121,7 +120,7 @@ class Session:
 
         await go_through_chain(
             (self.l_ctx, s_ctx),
-            (Ring(Level.NoneResult, handler), )
+            (handler, )
         )
 
         res = make_response(s_ctx.result)

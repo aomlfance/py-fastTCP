@@ -40,3 +40,5 @@ class MsgContext[Msg](SpecialDict):
         if self._fright:
             raise RuntimeError("已经进入惊慌状态.")
         return self._result
+
+CTX = tuple[MsgContext, ConnContext]
