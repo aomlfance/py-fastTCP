@@ -3,6 +3,7 @@ import inspect
 import asyncio
 from warnings import warn
 from ipaddress import IPv6Address, IPv4Address, ip_address
+from .logger import logger
 
 OrigAddress = tuple[str, ...] | str | None
 Address = IPv4Address | IPv6Address | str | None
@@ -72,7 +73,7 @@ class HookManager:
             try:
                 core = ah(*args, **kwargs)
             except TypeError as e:
-                warn(f"Type Error参数不匹配: {e}")
+                logger.warn(f"Type Error参数不匹配: {e}")
                 continue
 
             try:
@@ -80,7 +81,9 @@ class HookManager:
             except asyncio.CancelledError:
                 cancelled = True
             except BaseException as e:
-                warn(f"{ah.__name__ if hasattr(ah, "__name__") else ah} raise {e}")
+                logger.warn(f"{ah.__name__ if hasattr(ah, "__name__") else ah} raise {e}")
+            else:
+                logger.debug(f"{ah.__name__ if hasattr(ah, "__name__") else ah} 如期运行")
 
         if cancelled:
             raise asyncio.CancelledError

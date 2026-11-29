@@ -133,6 +133,7 @@ class Session:
             try:
                 msg = await self._r_window(self.tr.receive)
             except IOError, ConnectionResetError:
+                await self.conn.aclose()
                 return
 
             if isinstance(msg, ResponseMessage):
