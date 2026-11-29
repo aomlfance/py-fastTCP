@@ -1,7 +1,7 @@
-from typing import Any, Callable, Literal, Coroutine, Awaitable
+from typing import Any, Callable, Literal, Coroutine, Awaitable, TypeVar
 import inspect
 import asyncio
-from warnings import warn
+from exceptions import ResultAndCancelled, ExceptionAndCancelled
 from ipaddress import IPv6Address, IPv4Address, ip_address
 from .logger import logger
 
@@ -55,6 +55,50 @@ class Async:
                 return await asyncio.to_thread(self.handler, *args, **kwargs)
             else:
                 return self.handler(*args, **kwargs)
+
+    def __repr__(self) -> str:
+        return f"<{type(self).__qualname__} wrap={self.handler} way={self.way!r}>"
+
+_R = TypeVar("_R")
+
+async def god(core: Coroutine[Any, Any, _R])-> _R:
+    """保证一个协程一定结束"""
+    # python的Cancel信号是自下而上传递的
+    # 即取消事件循环中的所有task
+    # task再取消正在等待的协程/task
+    # 协程/task再以此类推
+    # 所以god应该被用到下游, 一般god不会不知道自己被取消而冒泡CancelledError
+    # 也正因如此, 限于CancelledError无法携带数据,
+    # 就是我建了一个了类， 哈哈
+    cancelled = False
+    task_cancelled = False
+
+    task = asyncio.create_task(core)
+
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+
+    # 在 Python 3.8+ 中，如果 task 被取消，exception() 会抛出 CancelledError
+    try:
+        exc = task.exception()
+    except asyncio.CancelledError:
+        task_cancelled = True
+
+    if task_cancelled:
+        error = asyncio.CancelledError(f"{task} 被取消")
+
+        if cancelled:
+            error.__context__ = asyncio.CancelledError("同时自身也被取消了")
+
+        raise error
+
+    if exc:
+        raise exc if not cancelled else ExceptionAndCancelled(exc)
+    else:
+        return task.result() if not cancelled else ResultAndCancelled(task.result())
 
 class HookManager:
     def __init__(self):

@@ -1,8 +1,13 @@
+import asyncio
 from typing import Callable, TYPE_CHECKING, Any, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
 from warnings import warn
-from .injection import call_like_route
+
+from .exceptions import ResultAndCancelled, ExceptionAndCancelled
+from .injection import inject_to_call
+from .logger import logger
+from .utils import god
 
 if TYPE_CHECKING:
     from .context import ConnContext, MsgContext
@@ -31,7 +36,17 @@ async def go_through_chain(
     ctxs: tuple[ConnContext, MsgContext],
     chain: Iterable[Ring]
 ):
+    cancelled = False
+
     msg_ctx = ctxs[1]
+
+    def cancel():
+        nonlocal cancelled
+        cancelled = True
+
+    def panic(exc: BaseException):
+        msg_ctx.panic()
+        logger.exception(exc)
 
     for r in chain:
         young_height = work_out_height(msg_ctx.result)
@@ -40,20 +55,32 @@ async def go_through_chain(
             continue
 
         try:
-            res = await call_like_route(r.caller, *ctxs)
-            old_height = work_out_height(res)
+            res = await god(inject_to_call(r.caller, *ctxs))
+        except ResultAndCancelled as e:
+            res = e.result
 
-            if old_height < young_height:
-                warn("must not converge")
-            else:
-                msg_ctx._result = res
+            cancel()
+        except ExceptionAndCancelled as e:
+            e.add_note(f"在 {chain} 的 {r} 引发的.")
+            panic(e)
+
+            cancel()
+
+            continue
+        except asyncio.CancelledError as e:
+            raise AssertionError("预期中task不应该被取消") from e
         except BaseException as e:
-            # 必须保证所有Wrong level ring被调用
-            # 由于这里上链会增加语义错误, 所以不处理
-            # 直接覆盖
-            if isinstance(msg_ctx.result, BaseException):
-                warn(f"原来的错误被覆盖 {e} -> {msg_ctx.result}")
-            msg_ctx._result = e
+            e.add_note(f"在 {chain} 的 {r} 引发的.")
+            panic(e)
 
-    if isinstance(msg_ctx.result, BaseException):
-        raise msg_ctx.result
+            continue
+
+        old_height = work_out_height(res)
+
+        if old_height < young_height:
+            warn("must not converge")
+        else:
+            msg_ctx._result = res
+
+    if cancelled:
+        raise asyncio.CancelledError

@@ -1,4 +1,5 @@
-from typing import TYPE_CHECKING
+import asyncio
+from typing import TYPE_CHECKING, Any
 from dataclasses import dataclass
 
 if TYPE_CHECKING:
@@ -17,6 +18,14 @@ class RSTExit(ExitSignal):
 class Abort(Exception):
     def __init__(self, res: ResponseMessage):
         self.response = res
+
+class ResultAndCancelled(asyncio.CancelledError):
+    def __init__(self, result: Any):
+        self.result = result
+
+class ExceptionAndCancelled(asyncio.CancelledError):
+    def __init__(self, exc: BaseException):
+        self.exc = exc
 
 @dataclass
 class StatusCode:

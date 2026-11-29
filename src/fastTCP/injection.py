@@ -10,7 +10,7 @@ from .exceptions import Abort
 
 logger = logging.getLogger(__name__)
 
-async def call_like_route(handler: Callable, long_ctx: ConnContext, short_ctx: MsgContext):
+async def inject_to_call(handler: Callable, long_ctx: ConnContext, short_ctx: MsgContext):
     # 我也不知道要叫什么名字
     try:
         injection_kwargs = await inject(long_ctx, short_ctx, inspect.signature(handler))
@@ -48,7 +48,7 @@ async def inject_one(param: inspect.Parameter, long_ctx: ConnContext, short_ctx:
     if not caller:
         raise TypeError("Type comments that cannot be parsed.")
 
-    return await call_like_route(caller, long_ctx, short_ctx)
+    return await inject_to_call(caller, long_ctx, short_ctx)
 
 async def inject(long_ctx: ConnContext, short_ctx: MsgContext, sig: inspect.Signature):
     # 有意思的是inject注入的必要因素, 不是一定是路由

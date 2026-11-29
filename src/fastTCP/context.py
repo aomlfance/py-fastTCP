@@ -27,6 +27,16 @@ class MsgContext[Msg](SpecialDict):
     request: Msg | BaseException
     _result: Any = None
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+        self._fright = False
+
+    def panic(self):
+        self._fright = True
+
     @property
     def result(self):
+        if self._fright:
+            raise RuntimeError("已经进入惊慌状态.")
         return self._result
