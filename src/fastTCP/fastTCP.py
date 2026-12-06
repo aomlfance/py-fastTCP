@@ -11,8 +11,11 @@ from .frame.conn import Conn, Producer
 from .frame.frame import BaseFrame
 from .msg import ResponseMessage, RequestMessage
 from warnings import warn
+import contextvars
 
 from .tr import Transport
+
+context_var = contextvars.ContextVar("connection context")
 
 class Session:
     def __init__(
@@ -31,7 +34,10 @@ class Session:
         self.tr = Transport(self.conn.socket)
 
         self._w_lock = asyncio.Lock()
-        self._r_window = asyncio.Lock()
+        self._r_lock = asyncio.Lock()
+
+        context_var.set({})
+
         self._main_task = asyncio.create_task(self._main_loop())
 
         self.net_dq: asyncio.Queue[asyncio.Future] = asyncio.Queue()
@@ -47,12 +53,12 @@ class Session:
         return await fut
 
     async def _handle_req_msg(self, msg: RequestMessage):
+        print(context_var.get())
         s_ctx = MsgContext(request=msg)
 
         handler = self.bp.query(msg.cmd)
         if handler is None:
             handler = lambda : 404
-
 
         await go_through_chain(
             (self.l_ctx, s_ctx),
@@ -67,7 +73,7 @@ class Session:
     async def _main_loop(self):
         async with self.conn:
             while True:
-                async with self._r_window:
+                async with self._r_lock:
                     msg = await self.tr.receive()
 
                 if isinstance(msg, ResponseMessage):
@@ -76,6 +82,11 @@ class Session:
 
                     self.net_dq.get_nowait().set_result(msg)
                     continue
+
+                if context_var not in asyncio.current_task().get_context():
+                    context_var.set({})
+                else:
+                    print("dw")
 
                 asyncio.create_task(self._handle_req_msg(msg))
 
